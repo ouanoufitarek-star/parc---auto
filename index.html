@@ -1,0 +1,111 @@
+<!doctype html>
+<html lang="fr"><head><meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>Parc auto — contrôle quotidien</title>
+<style>
+:root{--bg:#eef1f3;--card:#fff;--ink:#17232d;--mut:#5b6b77;--line:#cfd7dd;--road:#f5b700;--ok:#17734a;--ko:#b3261e;color-scheme:light}
+@media(prefers-color-scheme:dark){:root{--bg:#10171d;--card:#1a242c;--ink:#e8eef2;--mut:#9db0bd;--line:#34444f;--ok:#4cc38a;--ko:#ff8a80;color-scheme:dark}}
+*{box-sizing:border-box}
+body{margin:0;background:var(--bg);color:var(--ink);font:16px/1.4 system-ui,sans-serif}
+header{background:#17232d;color:#fff;padding:14px 16px;border-bottom:6px solid var(--road);display:flex;justify-content:space-between;align-items:center}
+h1{font-size:1.2rem;margin:0}h2{font-size:1.05rem;margin:22px 0 8px}
+main{max-width:560px;margin:auto;padding:12px}
+.box{background:var(--card);border:1px solid var(--line);border-radius:8px;padding:12px;margin-bottom:10px}
+label{display:block;margin:8px 0 2px;color:var(--mut)}
+input,select,textarea,button{font:inherit;color:inherit;background:var(--card);border:1px solid var(--line);border-radius:6px;padding:10px;width:100%}
+button{cursor:pointer;font-weight:600;margin-top:8px}
+.go{background:var(--road);border-color:var(--road);color:#17232d}
+header button{width:auto;margin:0;background:none;color:#fff}
+.pt{display:grid;grid-template-columns:1fr 64px 64px;gap:6px;align-items:center;padding:6px 0;border-bottom:1px solid var(--line)}
+.pt button{margin:0;padding:10px 4px}
+.pt .on.y{background:#17734a;color:#fff}.pt .on.n{background:#b3261e;color:#fff}
+.ko{color:var(--ko);font-weight:600}.ok{color:var(--ok);font-weight:600}
+.stats{display:grid;grid-template-columns:repeat(3,1fr);gap:8px}
+.stats b{display:block;font-size:1.8rem}
+img{max-width:100%;border-radius:6px;margin-top:6px}
+#msg{position:fixed;left:12px;right:12px;bottom:12px;background:#17232d;color:#fff;border:2px solid var(--road);padding:12px;border-radius:8px;text-align:center}
+</style></head><body>
+<header><h1>Parc auto</h1><button id="out" hidden>Quitter</button></header>
+<main id="m">Connexion à Internet nécessaire…</main>
+<div id="msg" role="alert" hidden></div>
+<script src="https://www.gstatic.com/firebasejs/10.12.2/firebase-app-compat.js"></script>
+<script src="https://www.gstatic.com/firebasejs/10.12.2/firebase-auth-compat.js"></script>
+<script src="https://www.gstatic.com/firebasejs/10.12.2/firebase-firestore-compat.js"></script>
+<script>
+firebase.initializeApp({apiKey:"AIzaSyBPg7FWI738f0QIY20GnkzHG-DJJlT2UxQ",authDomain:"parc-auto-tarek.firebaseapp.com",projectId:"parc-auto-tarek",storageBucket:"parc-auto-tarek.firebasestorage.app",messagingSenderId:"131479329718",appId:"1:131479329718:web:e1b0f1f4bfb0243a65bf17"});
+const auth=firebase.auth(),db=firebase.firestore();
+const PTS=["Huile","Liquide de refroidissement","Freins","Direction","Pneus","Feux et clignotants","Rétroviseurs et pare-brise","Extincteur et triangle","Documents de bord"];
+const CRIT=["Freins","Direction","Pneus","Feux et clignotants","Documents de bord"];
+const $=s=>document.querySelector(s),m=$("#m");
+const esc=s=>String(s??"").replace(/[&<>"']/g,c=>"&#"+c.charCodeAt(0)+";");
+const jour=()=>new Date().toLocaleDateString("fr-CA");
+let me,veh=[],ano=[],ctr=[],subs=[],rep={},photo="",timer;
+function say(t){const d=$("#msg");d.textContent=t;d.hidden=false;clearTimeout(timer);timer=setTimeout(()=>d.hidden=true,5000)}
+const fail=e=>say("Erreur : "+(e.code||e.message));
+const stopSubs=()=>{subs.forEach(u=>u());subs=[]};
+const rows=q=>q.docs.map(d=>({id:d.id,...d.data()}));
+
+auth.onAuthStateChanged(async u=>{
+ stopSubs();$("#out").hidden=!u;
+ if(!u)return login();
+ try{const d=await db.doc("users/"+u.uid).get();
+  if(!d.exists){m.innerHTML='<div class="box">Ce compte n’est pas encore autorisé. Voyez le chef de parc.</div>';return}
+  me={uid:u.uid,...d.data()};me.role==="chef"?chef():driver()}catch(e){fail(e)}
+});
+$("#out").onclick=()=>auth.signOut();
+
+function login(){
+ m.innerHTML='<div class="box"><label for="em">E-mail</label><input id="em" type="email"><label for="pw">Mot de passe</label><input id="pw" type="password"><button class="go" id="in">Se connecter</button></div>';
+ $("#in").onclick=()=>auth.signInWithEmailAndPassword($("#em").value.trim(),$("#pw").value).catch(fail);
+}
+function driver(){
+ stopSubs();rep={};photo="";
+ m.innerHTML=`<div class="box"><b>${esc(me.nom)}</b><label for="veh">Véhicule</label><select id="veh"></select><label for="km">Kilométrage au départ</label><input id="km" type="number" inputmode="numeric"></div>
+ <div class="box">${PTS.map((p,i)=>`<div class="pt"><span>${p}</span><button class="y" data-i="${i}" data-r="1">Bon</button><button class="n" data-i="${i}" data-r="0">Défaut</button></div>`).join("")}
+ <label for="note">Description des défauts</label><textarea id="note" rows="3"></textarea><label for="ph">Photo (facultatif)</label><input id="ph" type="file" accept="image/*" capture="environment"><button class="go" id="send">Enregistrer le contrôle</button></div>`;
+ subs.push(db.collection("vehicules").onSnapshot(q=>{veh=rows(q);const s=$("#veh"),old=s.value;s.innerHTML=veh.map(v=>`<option value="${v.id}">${esc(v.im)}, ${esc(v.type)}${v.immobilise?" (immobilisé)":""}</option>`).join("")||'<option value="">Aucun véhicule</option>';if(veh.some(v=>v.id===old))s.value=old},fail));
+ m.querySelectorAll(".pt button").forEach(b=>b.onclick=()=>{rep[b.dataset.i]=+b.dataset.r;b.parentNode.querySelectorAll("button").forEach(x=>x.classList.toggle("on",x===b))});
+ $("#ph").onchange=e=>{const f=e.target.files[0];if(!f)return;const i=new Image();i.onload=()=>{const k=Math.min(1,480/i.width),c=document.createElement("canvas");c.width=i.width*k;c.height=i.height*k;c.getContext("2d").drawImage(i,0,0,c.width,c.height);photo=c.toDataURL("image/jpeg",.6);URL.revokeObjectURL(i.src)};i.src=URL.createObjectURL(f)};
+ $("#send").onclick=send;
+}
+async function send(){
+ const v=veh.find(x=>x.id===$("#veh").value),km=+$("#km").value,note=$("#note").value.trim();
+ if(!v)return say("Aucun véhicule : le chef doit en ajouter.");
+ if(!km||km<v.km)return say("Saisissez un kilométrage d’au moins "+v.km);
+ if(Object.keys(rep).length<PTS.length)return say("Répondez à tous les points.");
+ const bad=PTS.filter((p,i)=>!rep[i]),crit=bad.some(p=>CRIT.includes(p));
+ if(bad.length&&!note)return say("Décrivez le défaut.");
+ const base={uid:me.uid,user:me.nom,vid:v.id,im:v.im,jour:jour()},b=db.batch();
+ b.set(db.collection("controles").doc(),{...base,km,defauts:bad.join(", ")});
+ if(bad.length)b.set(db.collection("anomalies").doc(),{...base,pts:bad.join(", "),note,photo,crit,done:false});
+ b.update(db.doc("vehicules/"+v.id),crit?{km,immobilise:true}:{km});
+ $("#send").disabled=true;say("Envoi… ne fermez pas la page.");
+ try{await b.commit()}catch(e){$("#send").disabled=false;return fail(e)}
+ stopSubs();
+ m.innerHTML=`<div class="box">${crit||v.immobilise?'<p class="ko">Ne prenez pas la route. Véhicule immobilisé : appelez le chef de parc.</p>':'<p class="ok">Contrôle envoyé. Bonne route.</p>'}<button id="again">Nouveau contrôle</button></div>`;
+ $("#again").onclick=driver;
+}
+function chef(){
+ m.innerHTML=`<div class="box stats" id="st"></div><h2>Anomalies ouvertes</h2><div id="an"></div><h2>Véhicules</h2><div class="box" id="vl"></div>
+ <div class="box"><label for="im">Immatriculation</label><input id="im"><label for="ty">Type</label><select id="ty"><option>Camion léger</option><option>Camion 10 T</option><option>Fourgon</option><option>Véhicule de service</option></select><label for="k0">Kilométrage</label><input id="k0" type="number"><button class="go" id="add">Ajouter le véhicule</button></div><button id="csv">Exporter les contrôles (Excel)</button>`;
+ subs.push(db.collection("vehicules").onSnapshot(q=>{veh=rows(q);draw()},fail),
+  db.collection("anomalies").where("done","==",false).onSnapshot(q=>{ano=rows(q);draw()},fail),
+  db.collection("controles").where("jour","==",jour()).onSnapshot(q=>{ctr=rows(q);draw()},fail));
+ $("#add").onclick=()=>{const im=$("#im").value.trim();if(!im||veh.some(v=>v.im===im))return say("Immatriculation vide ou déjà enregistrée.");db.collection("vehicules").add({im,type:$("#ty").value,km:+$("#k0").value||0,immobilise:false}).then(()=>{$("#im").value=$("#k0").value="";say("Véhicule ajouté.")}).catch(fail)};
+ $("#csv").onclick=exporter;
+}
+function draw(){
+ const stop=veh.filter(v=>v.immobilise).length;
+ $("#st").innerHTML=`<div><b class="ok">${veh.length-stop}</b>disponibles</div><div><b class="ko">${stop}</b>immobilisés</div><div><b>${new Set(ctr.map(c=>c.vid)).size}/${veh.length}</b>contrôlés ce jour</div>`;
+ $("#an").innerHTML=ano.map(a=>`<div class="box"><b>${esc(a.im)}</b> <span class="${a.crit?"ko":""}">${a.crit?"Critique":"À prévoir"}</span><br>${esc(a.pts)}<br>${esc(a.note)}<br><small>${esc(a.user)}, ${esc(a.jour)}</small>${String(a.photo).startsWith("data:image/")?`<img src="${esc(a.photo)}" alt="Photo du défaut">`:""}<button data-a="${a.id}">Marquer comme réparé</button></div>`).join("")||'<div class="box">Aucune anomalie.</div>';
+ $("#vl").innerHTML=veh.map(v=>`<div>${esc(v.im)}, ${esc(v.type)} : ${esc(v.km)} km</div>`).join("")||"Aucun véhicule.";
+ m.querySelectorAll("[data-a]").forEach(b=>b.onclick=()=>{const a=ano.find(x=>x.id===b.dataset.a),w=db.batch();w.update(db.doc("anomalies/"+a.id),{done:true});if(a.crit&&!ano.some(x=>x.id!==a.id&&x.vid===a.vid&&x.crit)&&veh.some(v=>v.id===a.vid))w.update(db.doc("vehicules/"+a.vid),{immobilise:false});w.commit().catch(fail)});
+}
+async function exporter(){
+ try{const q=rows(await db.collection("controles").get());
+  const cell=x=>{let t=String(x??"");if(/^[=+\-@]/.test(t))t="'"+t;return '"'+t.replace(/"/g,'""')+'"'};
+  const csv="\ufeff"+[["Date","Véhicule","Chauffeur","Km","Défauts"],...q.sort((a,b)=>a.jour.localeCompare(b.jour)).map(c=>[c.jour,c.im,c.user,c.km,c.defauts])].map(r=>r.map(cell).join(";")).join("\r\n");
+  const a=document.createElement("a");a.href=URL.createObjectURL(new Blob([csv],{type:"text/csv"}));a.download="controles_"+jour()+".csv";a.click();
+ }catch(e){fail(e)}
+}
+</script></body></html>
