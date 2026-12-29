@@ -40,9 +40,11 @@ const $=s=>document.querySelector(s),m=$("#m");
 const esc=s=>String(s??"").replace(/[&<>"']/g,c=>"&#"+c.charCodeAt(0)+";");
 const jour=()=>new Date().toLocaleDateString("fr-CA");
 const DOCS=[["ass","Assurance"],["ct","Contrôle technique"],["vig","Vignette"]];
+function fin6(d){const x=new Date(d),j=x.getUTCDate();x.setUTCMonth(x.getUTCMonth()+6);if(x.getUTCDate()!==j)x.setUTCDate(0);return x}
 function alertes(v){const r=[];for(const[k,n]of DOCS){if(!v[k])continue;const j=Math.round((new Date(v[k])-new Date(jour()))/864e5);if(j<=30)r.push({ko:j<0,t:n+(j<0?" expiré(e) depuis "+(-j)+" j":" : expire dans "+j+" j")})}
+ if(v.ext){const j=Math.round((fin6(v.ext)-new Date(jour()))/864e5);if(j<=30)r.push({ko:j<0,t:"Extincteur"+(j<0?" expiré depuis "+(-j)+" j":" : expire dans "+j+" j")})}
  if(v.vk){const x=v.vk-v.km;if(x<=1000)r.push({ko:x<0,t:x<0?"Vidange dépassée de "+(-x)+" km":"Vidange dans "+x+" km"})}return r}
-function fill(){const v=veh.find(x=>x.id===$("#ev").value)||{};for(const k of["ass","ct","vig","vk"])$("#e_"+k).value=v[k]||""}
+function fill(){const v=veh.find(x=>x.id===$("#ev").value)||{};for(const k of["ass","ct","vig","ext","vk"])$("#e_"+k).value=v[k]||""}
 let me,veh=[],ano=[],ctr=[],subs=[],rep={},photo="",timer;
 function say(t){const d=$("#msg");d.textContent=t;d.hidden=false;clearTimeout(timer);timer=setTimeout(()=>d.hidden=true,5000)}
 const fail=e=>say("Erreur : "+(e.code||e.message));
@@ -91,7 +93,7 @@ async function send(){
 }
 function chef(){
  m.innerHTML=`<div class="box stats" id="st"></div><h2>Anomalies ouvertes</h2><div id="an"></div><h2>Échéances à surveiller</h2><div class="box" id="ec"></div>
- <div class="box"><label for="ev">Mettre à jour les échéances du véhicule</label><select id="ev"></select>${DOCS.map(([k,n])=>`<label for="e_${k}">${n} : expire le</label><input id="e_${k}" type="date">`).join("")}<label for="e_vk">Prochaine vidange (km)</label><input id="e_vk" type="number" inputmode="numeric"><button class="go" id="es">Enregistrer les échéances</button></div>
+ <div class="box"><label for="ev">Mettre à jour les échéances du véhicule</label><select id="ev"></select>${DOCS.map(([k,n])=>`<label for="e_${k}">${n} : expire le</label><input id="e_${k}" type="date">`).join("")}<label for="e_ext">Extincteur : dernier contrôle le (valable 6 mois)</label><input id="e_ext" type="date"><label for="e_vk">Prochaine vidange (km)</label><input id="e_vk" type="number" inputmode="numeric"><button class="go" id="es">Enregistrer les échéances</button></div>
  <h2>Véhicules</h2><div class="box" id="vl"></div>
  <div class="box"><label for="im">Immatriculation</label><input id="im"><label for="ty">Type</label><select id="ty"><option>Camion léger</option><option>Camion 10 T</option><option>Fourgon</option><option>Véhicule de service</option></select><label for="k0">Kilométrage</label><input id="k0" type="number"><button class="go" id="add">Ajouter le véhicule</button></div><button id="csv">Exporter les contrôles (Excel)</button>`;
  subs.push(db.collection("vehicules").onSnapshot(q=>{veh=rows(q);draw()},fail),
@@ -99,7 +101,7 @@ function chef(){
   db.collection("controles").where("jour","==",jour()).onSnapshot(q=>{ctr=rows(q);draw()},fail));
  $("#add").onclick=()=>{const im=$("#im").value.trim();if(!im||veh.some(v=>v.im===im))return say("Immatriculation vide ou déjà enregistrée.");db.collection("vehicules").add({im,type:$("#ty").value,km:+$("#k0").value||0,immobilise:false}).then(()=>{$("#im").value=$("#k0").value="";say("Véhicule ajouté.")}).catch(fail)};
  $("#ev").onchange=fill;
- $("#es").onclick=()=>{const id=$("#ev").value;if(!id)return say("Ajoutez d’abord un véhicule.");db.doc("vehicules/"+id).update({ass:$("#e_ass").value,ct:$("#e_ct").value,vig:$("#e_vig").value,vk:+$("#e_vk").value||0}).then(()=>say("Échéances enregistrées.")).catch(fail)};
+ $("#es").onclick=()=>{const id=$("#ev").value;if(!id)return say("Ajoutez d’abord un véhicule.");db.doc("vehicules/"+id).update({ass:$("#e_ass").value,ct:$("#e_ct").value,vig:$("#e_vig").value,ext:$("#e_ext").value,vk:+$("#e_vk").value||0}).then(()=>say("Échéances enregistrées.")).catch(fail)};
  $("#csv").onclick=exporter;
 }
 function draw(){
@@ -108,7 +110,7 @@ function draw(){
  $("#an").innerHTML=ano.map(a=>`<div class="box"><b>${esc(a.im)}</b> <span class="${a.crit?"ko":""}">${a.crit?"Critique":"À prévoir"}</span><br>${esc(a.pts)}<br>${esc(a.note)}<br><small>${esc(a.user)}, ${esc(a.jour)}</small>${String(a.photo).startsWith("data:image/")?`<img src="${esc(a.photo)}" alt="Photo du défaut">`:""}<button data-a="${a.id}">Marquer comme réparé</button></div>`).join("")||'<div class="box">Aucune anomalie.</div>';
  $("#ec").innerHTML=veh.flatMap(v=>alertes(v).map(a=>`<div class="${a.ko?"ko":""}">${esc(v.im)} : ${a.t}</div>`)).join("")||"Aucune alerte.";
  const sel=$("#ev"),cur=sel.value,opts=veh.map(v=>`<option value="${v.id}">${esc(v.im)}</option>`).join("");if(sel.dataset.o!==opts){sel.dataset.o=opts;sel.innerHTML=opts;if(cur)sel.value=cur;fill()}
- $("#vl").innerHTML=veh.map(v=>`<div>${esc(v.im)}, ${esc(v.type)} : ${esc(v.km)} km</div>`).join("")||"Aucun véhicule.";
+ $("#vl").innerHTML=veh.map(v=>`<div>${esc(v.im)}, ${esc(v.type)} : ${esc(v.km)} km<br><small>${v.vk?"Prochaine vidange à "+esc(v.vk)+" km (reste "+(v.vk-v.km)+" km)":"Vidange non déclarée"} · Extincteur : ${v.ext?"valable jusqu’au "+fin6(v.ext).toLocaleDateString("fr-FR",{timeZone:"UTC"}):"non déclaré"}</small></div>`).join("")||"Aucun véhicule.";
  m.querySelectorAll("[data-a]").forEach(b=>b.onclick=()=>{const a=ano.find(x=>x.id===b.dataset.a),w=db.batch();w.update(db.doc("anomalies/"+a.id),{done:true});if(a.crit&&!ano.some(x=>x.id!==a.id&&x.vid===a.vid&&x.crit)&&veh.some(v=>v.id===a.vid))w.update(db.doc("vehicules/"+a.vid),{immobilise:false});w.commit().catch(fail)});
 }
 async function exporter(){
