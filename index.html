@@ -45,16 +45,16 @@ function alertes(v){const r=[];for(const[k,n]of DOCS){if(!v[k])continue;const j=
  if(v.ext){const j=Math.round((fin6(v.ext)-new Date(jour()))/864e5);if(j<=30)r.push({ko:j<0,t:"Extincteur"+(j<0?" expiré depuis "+(-j)+" j":" : expire dans "+j+" j")})}
  if(v.vk){const x=v.vk-v.km;if(x<=1000)r.push({ko:x<0,t:x<0?"Vidange dépassée de "+(-x)+" km":"Vidange dans "+x+" km"})}return r}
 function fill(){const v=veh.find(x=>x.id===$("#ev").value)||{};for(const k of["ass","ct","vig","ext","vk"])$("#e_"+k).value=v[k]||""}
-function analyse(v){const l=pl.filter(p=>p.vid===v.id).sort((a,b)=>a.ts-b.ts),al=[];let last=null,acc=0,L=0,D=0;
+function analyse(v){const l=pl.filter(p=>p.vid===v.id).sort((a,b)=>a.ts-b.ts),al=[];let last=null,acc=0,L=0,D=0;const ev=[];
  for(const p of l){const add=(ko,t)=>al.push({ko,ts:p.ts,t:`${p.jour}, ${p.user} : ${t}`});
   if(v.cap&&p.litres>v.cap)add(true,`plein impossible, ${p.litres} L pour un réservoir de ${v.cap} L`);
   if(last)acc+=p.litres;
   if(!p.complet)continue;
   if(last){const d=p.km-last.km;
    if(d<50){if(acc>10)add(true,`suspect, ${acc} L pour seulement ${d} km`)}
-   else{const c=acc/d*100;L+=acc;D+=d;if(v.ref){const e=Math.round((c/v.ref-1)*100);if(e>10)add(e>20,`${e>20?"anormal":"à vérifier"}, ${c.toFixed(1)} L/100 km (+${e} %)`)}}}
+   else{const c=acc/d*100;L+=acc;D+=d;if(v.ref){const e=Math.round((c/v.ref-1)*100);ev.push({uid:p.uid,jour:p.jour,e});if(e>10)add(e>20,`${e>20?"anormal":"à vérifier"}, ${c.toFixed(1)} L/100 km (+${e} %)`)}}}
   last=p;acc=0}
- return{al,moy:D?(L/D*100).toFixed(1):null}}
+ return{al,ev,moy:D?(L/D*100).toFixed(1):null}}
 function fillC(){const v=veh.find(x=>x.id===$("#cv").value)||{};$("#cap").value=v.cap||"";$("#kc").value=v.km??"";$("#ref").value=v.ref||""}
 function plein(){
  stopSubs();
@@ -85,6 +85,28 @@ function mesMissions(q){const l=rows(q).filter(x=>x.statut!=="terminée").sort((
   const b=db.batch();b.update(db.doc("missions/"+x.id),d);if(km>v.km)b.update(db.doc("vehicules/"+v.id),{km});
   say("Envoi… ne fermez pas la page.");try{await b.commit();say("Mission enregistrée.")}catch(e){fail(e)}});
 }
+const CR=[["sec","Sécurité et code de la route",25],["cha","Chargement",15],["liv","Livraison",15],["car","Carnet et signalement",15],["con","Consommation",10],["dis","Discipline et comportement",10],["pre","Présence et ponctualité",5],["pro","Propreté et état",5]];
+let nts=[],allc=[];
+function auto(uid,mo){const inM=d=>String(d).startsWith(mo),r={},info=[];
+ const ms=mis.filter(x=>x.uid===uid&&inM(x.date)&&x.date<=jour()&&(x.statut==="terminée"||x.date<jour()));
+ if(ms.length){const ok=ms.filter(x=>x.statut==="terminée"&&x.livraison==="oui"&&x.jourRet<=x.date).length;r.liv=Math.round(15*ok/ms.length);info.push(`Livraisons conformes et à l’heure : ${ok}/${ms.length}`)}
+ const days=[...new Set(mis.filter(x=>x.uid===uid&&x.statut!=="prévue"&&inM(x.date)).map(x=>x.date))];
+ if(days.length){const n=days.filter(d=>allc.some(c=>c.uid===uid&&c.jour===d)).length;r.car=Math.round(15*n/days.length);info.push(`Jours de mission avec contrôle : ${n}/${days.length}`)}
+ const ev=veh.flatMap(v=>analyse(v).ev).filter(e=>e.uid===uid&&inM(e.jour));
+ if(ev.length){const e=Math.round(ev.reduce((a,x)=>a+x.e,0)/ev.length);r.con=e<=5?10:e<=10?5:0;info.push(`Consommation : ${e>0?"+":""}${e} % par rapport à la référence`)}
+ return{r,info}}
+function fillN(){if(!$("#nd"))return;const uid=$("#nd").value,mo=$("#nm").value,old=nts.find(n=>n.id===mo+"_"+uid),a=auto(uid,mo),key=uid+mo+(old?JSON.stringify(old):""),neuf=$("#nd").dataset.k!==key;$("#nd").dataset.k=key;
+ for(const[k]of CR){const e=$("#n_"+k);if(neuf){e.dataset.ed="";e.value=(old?old.s[k]:a.r[k])??""}else if(!old&&!e.dataset.ed&&["liv","car","con"].includes(k))e.value=a.r[k]??""}
+ if(neuf)$("#nx").checked=!!old?.exclu;
+ $("#ni").textContent=(old?"Note enregistrée. ":"")+(a.info.join(" · ")||"Pas encore de données automatiques pour ce mois.")}
+function saveN(){const u=chf.find(x=>x.id===$("#nd").value),mo=$("#nm").value;if(!u||!mo)return say("Choisissez un chauffeur et un mois.");
+ const n={};let pts=0,max=0;
+ for(const[k,l,mx]of CR){const t=$("#n_"+k).value;if(t===""){if(["sec","dis","pre","pro"].includes(k))return say("Notez : "+l);continue}const v=+t;if(v<0||v>mx)return say(`${l} : entre 0 et ${mx}`);n[k]=v;pts+=v;max+=mx}
+ db.doc("notes/"+mo+"_"+u.id).set({uid:u.id,nom:u.nom,mois:mo,s:n,total:Math.round(pts*100/max),exclu:$("#nx").checked}).then(()=>say("Note enregistrée.")).catch(fail)}
+function drawN(){const e=$("#nd"),c=e.value,o=chf.map(u=>`<option value="${u.id}">${esc(u.nom)}</option>`).join("");if(e.dataset.o!==o){e.dataset.o=o;e.innerHTML=o;if(c)e.value=c}
+ fillN();
+ const l=nts.filter(n=>n.mois===$("#nm").value).sort((a,b)=>a.exclu-b.exclu||b.total-a.total||(b.s.sec??0)-(a.s.sec??0)||(b.s.car??0)-(a.s.car??0));
+ $("#nc").innerHTML="<b>Classement du mois</b>"+(l.map((n,i)=>`<div>${n.exclu?"—":i+1+"."} ${esc(n.nom)} : <b>${n.total}/100</b> ${n.exclu?'<span class="ko">exclu</span>':n.total>=80?i===0?'<span class="ok">🏆 conducteur du mois</span>':'<span class="ok">éligible</span>':""}</div>`).join("")||"<div>Aucune note enregistrée.</div>")}
 let mis=[],chf=[],pl=[],me,veh=[],ano=[],ctr=[],subs=[],rep={},photo="",timer;
 function say(t){const d=$("#msg");d.textContent=t;d.hidden=false;clearTimeout(timer);timer=setTimeout(()=>d.hidden=true,5000)}
 const fail=e=>say("Erreur : "+(e.code||e.message));
@@ -138,6 +160,7 @@ function chef(){
  <div class="box"><label for="ev">Mettre à jour les échéances du véhicule</label><select id="ev"></select>${DOCS.map(([k,n])=>`<label for="e_${k}">${n} : expire le</label><input id="e_${k}" type="date">`).join("")}<label for="e_ext">Extincteur : dernier contrôle le (valable 6 mois)</label><input id="e_ext" type="date"><label for="e_vk">Prochaine vidange (km)</label><input id="e_vk" type="number" inputmode="numeric"><button class="go" id="es">Enregistrer les échéances</button></div>
  <h2>Carburant</h2><div class="box" id="ca"></div><div class="box" id="cl"></div>
  <div class="box"><label for="cv">Réglages carburant du véhicule</label><select id="cv"></select><label for="cap">Capacité du réservoir (L)</label><input id="cap" type="number" inputmode="numeric"><label for="kc">Kilométrage actuel (à corriger si erreur)</label><input id="kc" type="number" inputmode="numeric"><label for="ref">Consommation de référence (L/100 km)</label><input id="ref" type="number" step="0.1" inputmode="decimal"><button class="go" id="cs">Enregistrer les réglages</button></div>
+ <h2>Notation des chauffeurs</h2><div class="box"><label for="nm">Mois</label><input id="nm" type="month"><label for="nd">Chauffeur</label><select id="nd"></select><p id="ni"></p>${CR.map(([k,l,x])=>`<label for="n_${k}">${l} (sur ${x})</label><input id="n_${k}" type="number" min="0" max="${x}" inputmode="numeric">`).join("")}<label><input id="nx" type="checkbox" style="width:auto"> Exclu ce mois (accident responsable ou fraude prouvée)</label><button class="go" id="ns">Enregistrer la note</button></div><div class="box" id="nc"></div>
  <h2>Véhicules</h2><div class="box" id="vl"></div>
  <div class="box"><label for="im">Immatriculation</label><input id="im"><label for="ty">Type</label><select id="ty"><option>Camion léger</option><option>Camion 10 T</option><option>Fourgon</option><option>Véhicule de service</option></select><label for="k0">Kilométrage</label><input id="k0" type="number"><button class="go" id="add">Ajouter le véhicule</button></div><button id="csv">Exporter les contrôles (Excel)</button>`;
  subs.push(db.collection("vehicules").onSnapshot(q=>{veh=rows(q);draw()},fail),
@@ -155,6 +178,9 @@ function chef(){
   if(!u||!v||!destination||!date)return say("Remplissez chauffeur, véhicule, destination et date.");
   if(v.immobilise)return say("Ce véhicule est immobilisé.");
   db.collection("missions").add({uid:u.id,user:u.nom,vid:v.id,im:v.im,destination,date,statut:"prévue"}).then(()=>{$("#dest").value="";say("Mission créée.")}).catch(fail)};
+ $("#nm").value=jour().slice(0,7);$("#nm").onchange=drawN;$("#nd").onchange=fillN;$("#ns").onclick=saveN;
+ for(const[k]of CR)$("#n_"+k).oninput=e=>e.target.dataset.ed=1;
+ subs.push(db.collection("notes").onSnapshot(q=>{nts=rows(q);draw()},fail),db.collection("controles").onSnapshot(q=>{allc=rows(q);draw()},fail));
  $("#csv").onclick=exporter;
 }
 function draw(){
@@ -171,6 +197,7 @@ function draw(){
  for(const[id,l,f]of[["#md",chf,u=>u.nom],["#mv",veh,v=>v.im]]){const e=$(id),c=e.value,o=l.map(x=>`<option value="${x.id}">${esc(f(x))}</option>`).join("");if(e.dataset.o!==o){e.dataset.o=o;e.innerHTML=o;if(c)e.value=c}}
  $("#ml").innerHTML=[...mis].sort((a,b)=>b.date.localeCompare(a.date)).slice(0,15).map(x=>`<div><b>${esc(dfr(x.date))}, ${esc(x.destination)}</b><br>${esc(x.user)}, ${esc(x.im)} : ${esc(x.statut)}${x.statut==="terminée"?`, ${x.kmRet-x.kmDep} km, livraison <span class="${x.livraison==="oui"?"ok":"ko"}">${x.livraison==="oui"?"conforme":"non conforme"}</span>${x.jourRet>x.date?", en retard":""}${x.obs?"<br>"+esc(x.obs):""}`:""}<button data-m="${x.id}">Supprimer la mission</button></div>`).join("")||"Aucune mission.";
  m.querySelectorAll("[data-m]").forEach(b=>b.onclick=()=>{if(b.dataset.ok)return db.doc("missions/"+b.dataset.m).delete().catch(fail);b.dataset.ok=1;b.textContent="Toucher encore pour confirmer"});
+ drawN();
  $("#vl").innerHTML=veh.map(v=>`<div>${esc(v.im)}, ${esc(v.type)} : ${esc(v.km)} km<br><small>${v.vk?"Prochaine vidange à "+esc(v.vk)+" km (reste "+(v.vk-v.km)+" km)":"Vidange non déclarée"} · Extincteur : ${v.ext?"valable jusqu’au "+fin6(v.ext).toLocaleDateString("fr-FR",{timeZone:"UTC"}):"non déclaré"}</small></div>`).join("")||"Aucun véhicule.";
  m.querySelectorAll("[data-a]").forEach(b=>b.onclick=()=>{const a=ano.find(x=>x.id===b.dataset.a),w=db.batch();w.update(db.doc("anomalies/"+a.id),{done:true});if(a.crit&&!ano.some(x=>x.id!==a.id&&x.vid===a.vid&&x.crit)&&veh.some(v=>v.id===a.vid))w.update(db.doc("vehicules/"+a.vid),{immobilise:false});w.commit().catch(fail)});
 }
