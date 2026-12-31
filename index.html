@@ -34,7 +34,7 @@ img{max-width:100%;border-radius:6px;margin-top:6px}
 <script src="https://www.gstatic.com/firebasejs/10.12.2/firebase-auth-compat.js"></script>
 <script src="https://www.gstatic.com/firebasejs/10.12.2/firebase-firestore-compat.js"></script>
 <script>
-firebase.initializeApp({apiKey:"AIzaSyBPg7FWI738f0QIY20GnkzHG-DJJlT2UxQ",authDomain:"parc-auto-tarek.firebaseapp.com",projectId:"parc-auto-tarek",storageBucket:"parc-auto-tarek.firebasestorage.app",messagingSenderId:"131479329718",appId:"1:131479329718:web:e1b0f1f4bfb0243a65bf17"});
+const CFG={apiKey:"AIzaSyBPg7FWI738f0QIY20GnkzHG-DJJlT2UxQ",authDomain:"parc-auto-tarek.firebaseapp.com",projectId:"parc-auto-tarek",storageBucket:"parc-auto-tarek.firebasestorage.app",messagingSenderId:"131479329718",appId:"1:131479329718:web:e1b0f1f4bfb0243a65bf17"};firebase.initializeApp(CFG);
 const auth=firebase.auth(),db=firebase.firestore();
 const PTS=["Huile","Liquide de refroidissement","Freins","Direction","Pneus","Feux et clignotants","Rétroviseurs et pare-brise","Extincteur et triangle","Documents de bord"];
 const CRIT=["Freins","Direction","Pneus","Feux et clignotants","Documents de bord"];
@@ -61,7 +61,7 @@ function fillC(){const v=veh.find(x=>x.id===$("#cv").value)||{};$("#cap").value=
 function plein(){
  stopSubs();
  m.innerHTML=`<div class="box"><label for="veh">Véhicule</label><select id="veh"></select><label for="km">Kilométrage au compteur</label><input id="km" type="number" inputmode="numeric"><label for="li">Litres</label><input id="li" type="number" step="0.01" inputmode="decimal"><label for="mt">Montant (DA)</label><input id="mt" type="number" inputmode="decimal"><label for="co">Plein complet ?</label><select id="co"><option value="1">Oui, réservoir rempli</option><option value="">Non, plein partiel</option></select><button class="go" id="ok">Enregistrer le plein</button><button id="ret">Retour</button></div>`;
- subs.push(db.collection("vehicules").onSnapshot(q=>{veh=rows(q);const s=$("#veh"),old=s.value;s.innerHTML=veh.map(v=>`<option value="${v.id}">${esc(v.im)}, ${esc(v.type)}</option>`).join("");if(veh.some(v=>v.id===old))s.value=old},fail));
+ subs.push(db.collection("vehicules").onSnapshot(q=>{veh=rows(q);const s=$("#veh"),old=s.value;s.innerHTML=veh.map(v=>`<option value="${v.id}">${esc(v.im)}, ${esc(v.type)}</option>`).join("");const w=veh.some(v=>v.id===old)?old:me.fiche?.vid;if(veh.some(v=>v.id===w))s.value=w},fail));
  $("#ret").onclick=driver;
  $("#ok").onclick=async()=>{const v=veh.find(x=>x.id===$("#veh").value),km=+$("#km").value,litres=+$("#li").value,montant=+$("#mt").value||0;
   if(!v)return say("Aucun véhicule.");
@@ -110,12 +110,40 @@ function drawN(){const e=$("#nd"),c=e.value,o=chf.map(u=>`<option value="${u.id}
  const l=nts.filter(n=>n.mois===$("#nm").value).sort((a,b)=>a.exclu-b.exclu||b.total-a.total||(b.s.sec??0)-(a.s.sec??0)||(b.s.car??0)-(a.s.car??0));
  $("#nc").innerHTML="<b>Classement du mois</b>"+(l.map((n,i)=>`<div>${n.exclu?"—":i+1+"."} ${esc(n.nom)} : <b>${n.total}/100</b> ${n.exclu?'<span class="ko">exclu</span>':n.total>=80?i===0?'<span class="ok">🏆 conducteur du mois</span>':'<span class="ok">éligible</span>':""}</div>`).join("")||"<div>Aucune note enregistrée.</div>")}
 let tab="Accueil";
-function onglets(){const T=["Accueil","Missions","Échéances","Carburant","Notes","Véhicules"],pages=T.map(()=>document.createElement("div"));let i=0;
+function onglets(){const T=["Accueil","Missions","Échéances","Carburant","Notes","Chauffeurs","Véhicules"],pages=T.map(()=>document.createElement("div"));let i=0;
  for(const e of [...m.children]){if(e.tagName==="H2"){const t=e.textContent,j=T.findIndex((n,k)=>k&&t.startsWith(n==="Notes"?"Notation":n));i=j>0?j:0}pages[i].append(e)}
  const nav=document.createElement("nav");nav.id="tabs";
  const show=n=>{tab=n;pages.forEach((p,k)=>p.hidden=T[k]!==n);[...nav.children].forEach(b=>b.classList.toggle("go",b.textContent===n));scrollTo(0,0)};
  T.forEach(n=>{const b=document.createElement("button");b.textContent=n;b.onclick=()=>show(n);nav.append(b)});
  m.append(nav,...pages);show(tab)}
+const PERMIS=["A1","A","B","BE","C1","C","C2","CE","D","DE"];
+const age=d=>{if(!d)return"?";const a=new Date(d),b=new Date(jour());let n=b.getUTCFullYear()-a.getUTCFullYear();if(b.getUTCMonth()<a.getUTCMonth()||b.getUTCMonth()===a.getUTCMonth()&&b.getUTCDate()<a.getUTCDate())n--;return n};
+function alPermis(){return chf.map(u=>{const d=u.fiche?.pexp;if(!d)return"";const j=Math.round((new Date(d)-new Date(jour()))/864e5);return j>30?"":`<div class="${j<0?"ko":""}">${esc(u.nom)} : permis ${j<0?"expiré":"expire dans "+j+" j"}</div>`}).join("")}
+async function fiche(){
+ stopSubs();const f=me.fiche||{};
+ try{veh=rows(await db.collection("vehicules").get())}catch(e){return fail(e)}
+ m.innerHTML=`<div class="box"><b>Ma fiche chauffeur</b><label for="fp">Prénom</label><input id="fp"><label for="fn">Nom</label><input id="fn"><label for="fd">Date de naissance</label><input id="fd" type="date"><label>Catégories de permis</label><div>${PERMIS.map(c=>`<label style="display:inline-block;margin-right:14px"><input type="checkbox" class="pc" value="${c}" style="width:auto"${(f.permis||[]).includes(c)?" checked":""}> ${c}</label>`).join("")}</div><label for="fx">Permis valable jusqu’au</label><input id="fx" type="date"><label for="fs">Secteur de livraison</label><input id="fs"><label for="fv">Véhicule affecté</label><select id="fv"><option value="">Aucun</option>${veh.map(v=>`<option value="${v.id}">${esc(v.im)}</option>`).join("")}</select><button class="go" id="fok">Enregistrer ma fiche</button></div>`;
+ for(const[i,k]of[["fp","prenom"],["fn","nom"],["fd","ne"],["fx","pexp"],["fs","secteur"],["fv","vid"]])$("#"+i).value=f[k]||"";
+ $("#fok").onclick=async()=>{const x={prenom:$("#fp").value.trim(),nom:$("#fn").value.trim(),ne:$("#fd").value,permis:[...m.querySelectorAll(".pc:checked")].map(c=>c.value),pexp:$("#fx").value,secteur:$("#fs").value.trim(),vid:$("#fv").value};
+  if(!x.prenom||!x.nom||!x.ne||!x.permis.length||!x.pexp||!x.secteur)return say("Remplissez tous les champs et cochez votre permis.");
+  try{await db.doc("users/"+me.uid).update({fiche:x});me.fiche=x;say("Fiche enregistrée.");driver()}catch(e){fail(e)}};
+}
+let a2;
+async function ajouter(){
+ const nom=$("#cn").value.trim(),em=$("#ce").value.trim(),pw=$("#cm").value;
+ if(!nom||!em||pw.length<8)return say("Nom, e-mail et mot de passe de 8 caractères au moins.");
+ $("#ca2").disabled=true;
+ try{if(!a2){a2=firebase.initializeApp(CFG,"ajout").auth();await a2.setPersistence("none")}
+  let c;try{c=await a2.createUserWithEmailAndPassword(em,pw)}catch(e){if(e.code!=="auth/email-already-in-use")throw e;c=await a2.signInWithEmailAndPassword(em,pw)}
+  const r=db.doc("users/"+c.user.uid);
+  if((await r.get()).exists)say("Ce compte est déjà inscrit.");
+  else{await r.set({nom,role:"chauffeur"});$("#cn").value=$("#ce").value=$("#cm").value="";say("Chauffeur ajouté.")}
+  await a2.signOut();
+ }catch(e){fail(e)}
+ $("#ca2").disabled=false}
+function drawC(){const l=$("#cll"),o=JSON.stringify([chf,veh.map(v=>[v.id,v.im])]);if(l.dataset.o===o)return;l.dataset.o=o;
+ l.innerHTML=chf.map(u=>{const f=u.fiche;return`<div class="box"><b>${esc(u.nom)}</b><br>${f?`${esc(f.prenom)} ${esc(f.nom)}, ${age(f.ne)} ans<br>Permis : ${esc((f.permis||[]).join(", "))} (jusqu’au ${esc(dfr(f.pexp))})<label>Secteur de livraison</label><input id="s${u.id}" value="${esc(f.secteur)}"><label>Véhicule affecté</label><select id="v${u.id}"><option value="">Aucun</option>${veh.map(v=>`<option value="${v.id}"${v.id===f.vid?" selected":""}>${esc(v.im)}</option>`).join("")}</select><button data-u="${u.id}">Enregistrer</button>`:"Fiche pas encore remplie."}</div>`}).join("")||"Aucun chauffeur.";
+ l.querySelectorAll("[data-u]").forEach(b=>b.onclick=()=>{const u=chf.find(x=>x.id===b.dataset.u);db.doc("users/"+u.id).update({fiche:{...u.fiche,secteur:$("#s"+u.id).value.trim(),vid:$("#v"+u.id).value}}).then(()=>say("Fiche mise à jour.")).catch(fail)})}
 let mis=[],chf=[],pl=[],me,veh=[],ano=[],ctr=[],subs=[],rep={},photo="",timer;
 function say(t){const d=$("#msg");d.textContent=t;d.hidden=false;clearTimeout(timer);timer=setTimeout(()=>d.hidden=true,5000)}
 const fail=e=>say("Erreur : "+(e.code||e.message));
@@ -127,7 +155,7 @@ auth.onAuthStateChanged(async u=>{
  if(!u)return login();
  try{const d=await db.doc("users/"+u.uid).get();
   if(!d.exists){m.innerHTML='<div class="box">Ce compte n’est pas encore autorisé. Voyez le chef de parc.</div>';return}
-  me={uid:u.uid,...d.data()};me.role==="chef"?chef():driver()}catch(e){fail(e)}
+  me={uid:u.uid,...d.data()};me.role==="chef"?chef():me.fiche?driver():fiche()}catch(e){fail(e)}
 });
 $("#out").onclick=()=>auth.signOut();
 
@@ -137,13 +165,13 @@ function login(){
 }
 function driver(){
  stopSubs();rep={};photo="";
- m.innerHTML=`<div id="mi"></div><div class="box"><b>${esc(me.nom)}</b><button id="gp">⛽ Saisir un plein</button><label for="veh">Véhicule</label><select id="veh"></select><label for="km">Kilométrage au départ</label><input id="km" type="number" inputmode="numeric"></div>
+ m.innerHTML=`<div id="mi"></div><div class="box"><b>${esc(me.nom)}</b><button id="mf">Ma fiche</button><button id="gp">⛽ Saisir un plein</button><label for="veh">Véhicule</label><select id="veh"></select><label for="km">Kilométrage au départ</label><input id="km" type="number" inputmode="numeric"></div>
  <div class="box">${PTS.map((p,i)=>`<div class="pt"><span>${p}</span><button class="y" data-i="${i}" data-r="1">Bon</button><button class="n" data-i="${i}" data-r="0">Défaut</button></div>`).join("")}
  <label for="note">Description des défauts</label><textarea id="note" rows="3"></textarea><label for="ph">Photo (facultatif)</label><input id="ph" type="file" accept="image/*" capture="environment"><button class="go" id="send">Enregistrer le contrôle</button></div>`;
- subs.push(db.collection("vehicules").onSnapshot(q=>{veh=rows(q);const s=$("#veh"),old=s.value;s.innerHTML=veh.map(v=>`<option value="${v.id}">${esc(v.im)}, ${esc(v.type)}${v.immobilise?" (immobilisé)":""}${alertes(v).some(a=>a.ko)?" (échéance dépassée)":""}</option>`).join("")||'<option value="">Aucun véhicule</option>';if(veh.some(v=>v.id===old))s.value=old},fail));
+ subs.push(db.collection("vehicules").onSnapshot(q=>{veh=rows(q);const s=$("#veh"),old=s.value;s.innerHTML=veh.map(v=>`<option value="${v.id}">${esc(v.im)}, ${esc(v.type)}${v.immobilise?" (immobilisé)":""}${alertes(v).some(a=>a.ko)?" (échéance dépassée)":""}</option>`).join("")||'<option value="">Aucun véhicule</option>';const w=veh.some(v=>v.id===old)?old:me.fiche?.vid;if(veh.some(v=>v.id===w))s.value=w},fail));
  m.querySelectorAll(".pt button").forEach(b=>b.onclick=()=>{rep[b.dataset.i]=+b.dataset.r;b.parentNode.querySelectorAll("button").forEach(x=>x.classList.toggle("on",x===b))});
  $("#ph").onchange=e=>{const f=e.target.files[0];if(!f)return;const i=new Image();i.onload=()=>{const k=Math.min(1,480/i.width),c=document.createElement("canvas");c.width=i.width*k;c.height=i.height*k;c.getContext("2d").drawImage(i,0,0,c.width,c.height);photo=c.toDataURL("image/jpeg",.6);URL.revokeObjectURL(i.src)};i.src=URL.createObjectURL(f)};
- $("#send").onclick=send;$("#gp").onclick=plein;
+ $("#send").onclick=send;$("#gp").onclick=plein;$("#mf").onclick=fiche;
  subs.push(db.collection("missions").where("uid","==",me.uid).onSnapshot(mesMissions,fail));
 }
 async function send(){
@@ -170,6 +198,7 @@ function chef(){
  <h2>Carburant</h2><div class="box" id="ca"></div><div class="box" id="cl"></div>
  <div class="box"><label for="cv">Réglages carburant du véhicule</label><select id="cv"></select><label for="cap">Capacité du réservoir (L)</label><input id="cap" type="number" inputmode="numeric"><label for="kc">Kilométrage actuel (à corriger si erreur)</label><input id="kc" type="number" inputmode="numeric"><label for="ref">Consommation de référence (L/100 km)</label><input id="ref" type="number" step="0.1" inputmode="decimal"><button class="go" id="cs">Enregistrer les réglages</button></div>
  <h2>Notation des chauffeurs</h2><div class="box"><label for="nm">Mois</label><input id="nm" type="month"><label for="nd">Chauffeur</label><select id="nd"></select><p id="ni"></p>${CR.map(([k,l,x])=>`<label for="n_${k}">${l} (sur ${x})</label><input id="n_${k}" type="number" min="0" max="${x}" inputmode="numeric">`).join("")}<label><input id="nx" type="checkbox" style="width:auto"> Exclu ce mois (accident responsable ou fraude prouvée)</label><button class="go" id="ns">Enregistrer la note</button></div><div class="box" id="nc"></div>
+ <h2>Chauffeurs</h2><div class="box"><label for="cn">Nom et prénom</label><input id="cn"><label for="ce">E-mail</label><input id="ce" type="email"><label for="cm">Mot de passe (8 caractères au moins)</label><input id="cm"><button class="go" id="ca2">Ajouter le chauffeur</button></div><div id="cll"></div>
  <h2>Véhicules</h2><div class="box" id="vl"></div>
  <div class="box"><label for="im">Immatriculation</label><input id="im"><label for="ty">Type</label><select id="ty"><option>Camion léger</option><option>Camion 10 T</option><option>Fourgon</option><option>Véhicule de service</option></select><label for="k0">Kilométrage</label><input id="k0" type="number"><button class="go" id="add">Ajouter le véhicule</button></div><button id="csv">Exporter les contrôles (Excel)</button>`;
  subs.push(db.collection("vehicules").onSnapshot(q=>{veh=rows(q);draw()},fail),
@@ -190,13 +219,13 @@ function chef(){
  $("#nm").value=jour().slice(0,7);$("#nm").onchange=drawN;$("#nd").onchange=fillN;$("#ns").onclick=saveN;
  for(const[k]of CR)$("#n_"+k).oninput=e=>e.target.dataset.ed=1;
  subs.push(db.collection("notes").onSnapshot(q=>{nts=rows(q);draw()},fail),db.collection("controles").onSnapshot(q=>{allc=rows(q);draw()},fail));
- $("#csv").onclick=exporter;onglets();
+ $("#csv").onclick=exporter;$("#ca2").onclick=ajouter;onglets();
 }
 function draw(){
  const stop=veh.filter(v=>v.immobilise).length;
  $("#st").innerHTML=`<div><b class="ok">${veh.length-stop}</b>disponibles</div><div><b class="ko">${stop}</b>immobilisés</div><div><b>${new Set(ctr.map(c=>c.vid)).size}/${veh.length}</b>contrôlés ce jour</div>`;
  $("#an").innerHTML=ano.map(a=>`<div class="box"><b>${esc(a.im)}</b> <span class="${a.crit?"ko":""}">${a.crit?"Critique":"À prévoir"}</span><br>${esc(a.pts)}<br>${esc(a.note)}<br><small>${esc(a.user)}, ${esc(a.jour)}</small>${String(a.photo).startsWith("data:image/")?`<img src="${esc(a.photo)}" alt="Photo du défaut">`:""}<button data-a="${a.id}">Marquer comme réparé</button></div>`).join("")||'<div class="box">Aucune anomalie.</div>';
- $("#ec").innerHTML=veh.flatMap(v=>alertes(v).map(a=>`<div class="${a.ko?"ko":""}">${esc(v.im)} : ${a.t}</div>`)).join("")||"Aucune alerte.";
+ $("#ec").innerHTML=veh.flatMap(v=>alertes(v).map(a=>`<div class="${a.ko?"ko":""}">${esc(v.im)} : ${a.t}</div>`)).join("")+alPermis()||"Aucune alerte.";
  const sel=$("#ev"),cur=sel.value,opts=veh.map(v=>`<option value="${v.id}">${esc(v.im)}</option>`).join("");if(sel.dataset.o!==opts){sel.dataset.o=opts;sel.innerHTML=opts;if(cur)sel.value=cur;fill()}
  const an=veh.map(v=>({v,...analyse(v)}));
  $("#ca").innerHTML=an.flatMap(x=>x.al.map(a=>({...a,im:x.v.im}))).sort((a,b)=>b.ts-a.ts).slice(0,20).map(a=>`<div class="${a.ko?"ko":""}">${a.ko?"🔴":"🟠"} ${esc(a.im)}, ${esc(a.t)}</div>`).join("")||"Aucune alerte carburant.";
@@ -206,7 +235,7 @@ function draw(){
  for(const[id,l,f]of[["#md",chf,u=>u.nom],["#mv",veh,v=>v.im]]){const e=$(id),c=e.value,o=l.map(x=>`<option value="${x.id}">${esc(f(x))}</option>`).join("");if(e.dataset.o!==o){e.dataset.o=o;e.innerHTML=o;if(c)e.value=c}}
  $("#ml").innerHTML=[...mis].sort((a,b)=>b.date.localeCompare(a.date)).slice(0,15).map(x=>`<div><b>${esc(dfr(x.date))}, ${esc(x.destination)}</b><br>${esc(x.user)}, ${esc(x.im)} : ${esc(x.statut)}${x.statut==="terminée"?`, ${x.kmRet-x.kmDep} km, livraison <span class="${x.livraison==="oui"?"ok":"ko"}">${x.livraison==="oui"?"conforme":"non conforme"}</span>${x.jourRet>x.date?", en retard":""}${x.obs?"<br>"+esc(x.obs):""}`:""}<button data-m="${x.id}">Supprimer la mission</button></div>`).join("")||"Aucune mission.";
  m.querySelectorAll("[data-m]").forEach(b=>b.onclick=()=>{if(b.dataset.ok)return db.doc("missions/"+b.dataset.m).delete().catch(fail);b.dataset.ok=1;b.textContent="Toucher encore pour confirmer"});
- drawN();
+ drawN();drawC();
  $("#vl").innerHTML=veh.map(v=>`<div>${esc(v.im)}, ${esc(v.type)} : ${esc(v.km)} km<br><small>${v.vk?"Prochaine vidange à "+esc(v.vk)+" km (reste "+(v.vk-v.km)+" km)":"Vidange non déclarée"} · Extincteur : ${v.ext?"valable jusqu’au "+fin6(v.ext).toLocaleDateString("fr-FR",{timeZone:"UTC"}):"non déclaré"}</small></div>`).join("")||"Aucun véhicule.";
  m.querySelectorAll("[data-a]").forEach(b=>b.onclick=()=>{const a=ano.find(x=>x.id===b.dataset.a),w=db.batch();w.update(db.doc("anomalies/"+a.id),{done:true});if(a.crit&&!ano.some(x=>x.id!==a.id&&x.vid===a.vid&&x.crit)&&veh.some(v=>v.id===a.vid))w.update(db.doc("vehicules/"+a.vid),{immobilise:false});w.commit().catch(fail)});
 }
