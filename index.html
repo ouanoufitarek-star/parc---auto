@@ -158,14 +158,25 @@ function params(){
  $("#p_s2").onclick=()=>{const l=lignes($("#p_pts").value),points=l.map(x=>x.replace(/\s*\*$/,"")),crit=l.filter(x=>x.endsWith("*")).map(x=>x.replace(/\s*\*$/,"")),types=lignes($("#p_ty").value);if(!points.length||!types.length)return say("Gardez au moins un point et un type.");sauver({points,crit,types})};
  $("#p_s3").onclick=()=>{const bareme={};let t=0;for(const[k]of CR){const v=+$("#b_"+k).value;if(!(v>0))return say("Chaque critère doit valoir plus de 0.");bareme[k]=v;t+=v}if(t!==100)return say("Le total doit faire 100 (actuellement "+t+").");sauver({bareme})};
 }
-function drawP(){const l=$("#p_v"),o=JSON.stringify([veh.map(v=>[v.id,v.im,v.type,v.km]),chf.map(u=>[u.id,u.nom]),TYPES]);if(l.dataset.o===o)return;l.dataset.o=o;
- l.innerHTML=veh.map(v=>`<div class="box"><label>Immatriculation</label><input id="vi${v.id}" value="${esc(v.im)}"><label>Type</label><select id="vt${v.id}">${[...new Set([v.type,...TYPES])].map(t=>`<option${t===v.type?" selected":""}>${esc(t)}</option>`).join("")}</select><label>Kilométrage</label><input id="vk${v.id}" type="number" value="${esc(v.km)}"><button data-vs="${v.id}">Enregistrer</button><button data-vd="${v.id}">Supprimer ce véhicule</button></div>`).join("")||"Aucun véhicule.";
- $("#p_c").innerHTML=chf.map(u=>`<div class="box"><label>Nom</label><input id="un${u.id}" value="${esc(u.nom)}"><button data-cs="${u.id}">Enregistrer</button><button data-cd="${u.id}">Supprimer ce chauffeur</button></div>`).join("")||"Aucun chauffeur.";
- const ok=t=>()=>say(t);
- m.querySelectorAll("[data-vs]").forEach(b=>b.onclick=()=>{const i=b.dataset.vs,im=$("#vi"+i).value.trim(),km=+$("#vk"+i).value;if(!im||veh.some(v=>v.id!==i&&v.im===im))return say("Immatriculation vide ou déjà utilisée.");db.doc("vehicules/"+i).update({im,type:$("#vt"+i).value,km}).then(ok("Véhicule modifié.")).catch(fail)});
- m.querySelectorAll("[data-vd]").forEach(b=>b.onclick=()=>deuxFois(b,()=>db.doc("vehicules/"+b.dataset.vd).delete().then(ok("Véhicule supprimé.")).catch(fail)));
- m.querySelectorAll("[data-cs]").forEach(b=>b.onclick=()=>{const nom=$("#un"+b.dataset.cs).value.trim();if(!nom)return say("Nom vide.");db.doc("users/"+b.dataset.cs).update({nom}).then(ok("Chauffeur modifié.")).catch(fail)});
- m.querySelectorAll("[data-cd]").forEach(b=>b.onclick=()=>deuxFois(b,()=>db.doc("users/"+b.dataset.cd).delete().then(ok("Chauffeur supprimé : il n’a plus accès.")).catch(fail)))}
+function liste(id,l,nom,col){const el=$(id);el.innerHTML=l.length?`<label><input type="checkbox" class="tout" style="width:auto"> <b>Tout sélectionner</b></label>${l.map(x=>`<label style="color:var(--ink)"><input type="checkbox" class="sel" value="${x.id}" style="width:auto"> ${esc(nom(x))}</label>`).join("")}<button class="del">Supprimer la sélection</button>`:"Rien à supprimer.";
+ if(!l.length)return;const bt=el.querySelector(".del"),C=[...el.querySelectorAll(".sel")];const reset=()=>{delete bt.dataset.ok;bt.textContent="Supprimer la sélection"};
+ el.querySelector(".tout").onchange=e=>{C.forEach(c=>c.checked=e.target.checked);reset()};C.forEach(c=>c.onchange=reset);
+ bt.onclick=()=>{const ids=C.filter(c=>c.checked).map(c=>c.value);if(!ids.length)return say("Cochez au moins une ligne.");
+  if(!bt.dataset.ok){bt.dataset.ok=1;bt.textContent=`Toucher encore pour supprimer (${ids.length})`;return}
+  Promise.all(ids.map(i=>db.doc(col+"/"+i).delete())).then(()=>say(ids.length+" supprimé(s).")).catch(fail)}}
+function modif(){const v=veh.find(x=>x.id===$("#mvs").value)||{},u=chf.find(x=>x.id===$("#mcs").value)||{};
+ $("#mim").value=v.im||"";$("#mty").innerHTML=[...new Set([v.type,...TYPES].filter(Boolean))].map(t=>`<option${t===v.type?" selected":""}>${esc(t)}</option>`).join("");$("#mkm").value=v.km??"";$("#mnom").value=u.nom||""}
+function drawP(){const l=$("#p_v"),o=JSON.stringify([veh.map(v=>[v.id,v.im,v.type,v.km]),chf.map(u=>[u.id,u.nom])]);if(l.dataset.o===o)return;l.dataset.o=o;
+ liste("#p_v",veh,v=>v.im+", "+v.type,"vehicules");liste("#p_c",chf,u=>u.nom,"users");
+ for(const[id,list,f]of[["#mvs",veh,v=>v.im],["#mcs",chf,u=>u.nom]]){const e=$(id),c=e.value;e.innerHTML=list.map(x=>`<option value="${x.id}">${esc(f(x))}</option>`).join("");if(list.some(x=>x.id===c))e.value=c}
+ modif();$("#mvs").onchange=$("#mcs").onchange=modif;
+ $("#mvb").onclick=()=>{const i=$("#mvs").value,im=$("#mim").value.trim();if(!i)return say("Aucun véhicule.");if(!im||veh.some(v=>v.id!==i&&v.im===im))return say("Immatriculation vide ou déjà utilisée.");db.doc("vehicules/"+i).update({im,type:$("#mty").value,km:+$("#mkm").value}).then(()=>say("Véhicule modifié.")).catch(fail)};
+ $("#mcb").onclick=()=>{const i=$("#mcs").value,nom=$("#mnom").value.trim();if(!i||!nom)return say("Choisissez un chauffeur et un nom.");db.doc("users/"+i).update({nom}).then(()=>say("Chauffeur modifié.")).catch(fail)};
+ $("#raz").onclick=async()=>{if($("#mot").value.trim().toUpperCase()!=="EFFACER")return say("Écrivez EFFACER pour confirmer.");
+  $("#raz").disabled=true;say("Effacement… ne fermez pas la page.");
+  try{for(const c of["controles","anomalies","pleins","missions","notes"]){const q=rows(await db.collection(c).get());for(const x of q)await db.doc(c+"/"+x.id).delete()}
+   await Promise.all(veh.filter(v=>v.immobilise).map(v=>db.doc("vehicules/"+v.id).update({immobilise:false})));$("#mot").value="";say("Historique d’essai effacé.")}catch(e){fail(e)}
+  $("#raz").disabled=false}}
 let mis=[],chf=[],pl=[],me,veh=[],ano=[],ctr=[],subs=[],rep={},photo="",timer;
 function say(t){const d=$("#msg");d.textContent=t;d.hidden=false;clearTimeout(timer);timer=setTimeout(()=>d.hidden=true,5000)}
 const fail=e=>say("Erreur : "+(e.code||e.message));
@@ -227,7 +238,10 @@ function chef(){
  <h2>Paramètres</h2><div class="box"><h3>Seuils d’alerte</h3><label for="p_so">Carburant orange (% au-dessus)</label><input id="p_so" type="number"><label for="p_sr">Carburant rouge (% au-dessus)</label><input id="p_sr" type="number"><label for="p_ja">Prévenir avant une date (jours)</label><input id="p_ja" type="number"><label for="p_vk">Prévenir avant la vidange (km)</label><input id="p_vk" type="number"><button class="go" id="p_s1">Enregistrer les seuils</button></div>
  <div class="box"><h3>Contrôle et types</h3><label for="p_pts">Points de contrôle, un par ligne (* = critique)</label><textarea id="p_pts" rows="10"></textarea><label for="p_ty">Types de véhicules, un par ligne</label><textarea id="p_ty" rows="5"></textarea><button class="go" id="p_s2">Enregistrer les listes</button></div>
  <div class="box"><h3>Barème de notation (total 100)</h3>${CR.map(([k,l])=>`<label for="b_${k}">${l}</label><input id="b_${k}" type="number">`).join("")}<button class="go" id="p_s3">Enregistrer le barème</button></div>
- <h3>Véhicules</h3><div id="p_v"></div><h3>Chauffeurs</h3><div id="p_c"></div>`;
+ <div class="box"><h3>Modifier un véhicule</h3><select id="mvs"></select><label for="mim">Immatriculation</label><input id="mim"><label for="mty">Type</label><select id="mty"></select><label for="mkm">Kilométrage</label><input id="mkm" type="number"><button id="mvb">Enregistrer</button></div>
+ <div class="box"><h3>Modifier un chauffeur</h3><select id="mcs"></select><label for="mnom">Nom</label><input id="mnom"><button id="mcb">Enregistrer</button></div>
+ <h3>Supprimer des véhicules</h3><div class="box" id="p_v"></div><h3>Supprimer des chauffeurs</h3><div class="box" id="p_c"></div>
+ <div class="box"><h3 class="ko">Effacer l’historique d’essai</h3><p>Contrôles, anomalies, pleins, missions et notes. Définitif. Les véhicules et les chauffeurs restent.</p><label for="mot">Écrivez EFFACER</label><input id="mot"><button id="raz">Effacer l’historique</button></div>`;
  subs.push(db.collection("vehicules").onSnapshot(q=>{veh=rows(q);draw()},fail),
   db.collection("anomalies").where("done","==",false).onSnapshot(q=>{ano=rows(q);draw()},fail),
   db.collection("controles").where("jour","==",jour()).onSnapshot(q=>{ctr=rows(q);draw()},fail));
