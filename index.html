@@ -24,6 +24,8 @@ header button{width:auto;margin:0;background:none;color:#fff}
 .stats b{display:block;font-size:1.8rem}
 img{max-width:100%;border-radius:6px;margin-top:6px}
 #msg{position:fixed;left:12px;right:12px;bottom:12px;background:#17232d;color:#fff;border:2px solid var(--road);padding:12px;border-radius:8px;text-align:center}
+#tabs{display:grid;grid-template-columns:repeat(3,1fr);gap:6px;position:sticky;top:0;background:var(--bg);padding:6px 0;z-index:5}
+#tabs button{margin:0;padding:10px 2px;font-size:.9rem}
 </style></head><body>
 <header><h1>Parc auto</h1><button id="out" hidden>Quitter</button></header>
 <main id="m">Connexion à Internet nécessaire…</main>
@@ -107,6 +109,13 @@ function drawN(){const e=$("#nd"),c=e.value,o=chf.map(u=>`<option value="${u.id}
  fillN();
  const l=nts.filter(n=>n.mois===$("#nm").value).sort((a,b)=>a.exclu-b.exclu||b.total-a.total||(b.s.sec??0)-(a.s.sec??0)||(b.s.car??0)-(a.s.car??0));
  $("#nc").innerHTML="<b>Classement du mois</b>"+(l.map((n,i)=>`<div>${n.exclu?"—":i+1+"."} ${esc(n.nom)} : <b>${n.total}/100</b> ${n.exclu?'<span class="ko">exclu</span>':n.total>=80?i===0?'<span class="ok">🏆 conducteur du mois</span>':'<span class="ok">éligible</span>':""}</div>`).join("")||"<div>Aucune note enregistrée.</div>")}
+let tab="Accueil";
+function onglets(){const T=["Accueil","Missions","Échéances","Carburant","Notes","Véhicules"],pages=T.map(()=>document.createElement("div"));let i=0;
+ for(const e of [...m.children]){if(e.tagName==="H2"){const t=e.textContent,j=T.findIndex((n,k)=>k&&t.startsWith(n==="Notes"?"Notation":n));i=j>0?j:0}pages[i].append(e)}
+ const nav=document.createElement("nav");nav.id="tabs";
+ const show=n=>{tab=n;pages.forEach((p,k)=>p.hidden=T[k]!==n);[...nav.children].forEach(b=>b.classList.toggle("go",b.textContent===n));scrollTo(0,0)};
+ T.forEach(n=>{const b=document.createElement("button");b.textContent=n;b.onclick=()=>show(n);nav.append(b)});
+ m.append(nav,...pages);show(tab)}
 let mis=[],chf=[],pl=[],me,veh=[],ano=[],ctr=[],subs=[],rep={},photo="",timer;
 function say(t){const d=$("#msg");d.textContent=t;d.hidden=false;clearTimeout(timer);timer=setTimeout(()=>d.hidden=true,5000)}
 const fail=e=>say("Erreur : "+(e.code||e.message));
@@ -181,7 +190,7 @@ function chef(){
  $("#nm").value=jour().slice(0,7);$("#nm").onchange=drawN;$("#nd").onchange=fillN;$("#ns").onclick=saveN;
  for(const[k]of CR)$("#n_"+k).oninput=e=>e.target.dataset.ed=1;
  subs.push(db.collection("notes").onSnapshot(q=>{nts=rows(q);draw()},fail),db.collection("controles").onSnapshot(q=>{allc=rows(q);draw()},fail));
- $("#csv").onclick=exporter;
+ $("#csv").onclick=exporter;onglets();
 }
 function draw(){
  const stop=veh.filter(v=>v.immobilise).length;
