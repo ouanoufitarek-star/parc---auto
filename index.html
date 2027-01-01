@@ -226,6 +226,11 @@ function ciPrint(){const v=veh.find(x=>x.id===$("#ci_v").value);if(!v)return say
 function ciInit(){$("#ci_v").onchange=ciFill;$("#ci_ok").onclick=ciSave;$("#ci_pr").onclick=ciPrint;
  for(const[k]of VUES)$("#f_"+k).onchange=async e=>{const id=$("#ci_v").value,f=e.target.files[0];if(!id||!f)return;say("Envoi de la photo…");try{const data=await reduire(f);await db.doc("photos/"+id+"_"+k).set({data});if($("#ci_v").value===id){photos[k]=data;vignettes()}say("Photo enregistrée.")}catch(x){fail(x)}}}
 const debut=()=>{const d=new Date(jour().slice(0,7)+"-01");d.setUTCMonth(d.getUTCMonth()-1);return d.toISOString().slice(0,10)};
+function vides(){for(const[id,v,c]of[["ma",1,1],["es",1],["cs",1],["ns",0,1],["ci_ok",1],["mvb",1],["mcb",0,1]]){const box=$("#"+id)?.closest(".box");if(!box)continue;
+ const manque=v&&!veh.length?["un véhicule","Véhicules"]:c&&!chf.length?["un chauffeur","Chauffeurs"]:null;
+ let n=box.previousElementSibling;if(!n?.classList.contains("vide")){n=document.createElement("div");n.className="box vide";box.before(n)}
+ box.hidden=!!manque;n.hidden=!manque;
+ if(manque){n.innerHTML=`Ajoutez d’abord ${manque[0]}.<button class="go">Aller à « ${manque[1]} »</button>`;n.querySelector("button").onclick=()=>[...$("#tabs").children].find(b=>b.textContent===manque[1]).click()}}}
 let mis=[],chf=[],pl=[],me,veh=[],ano=[],ctr=[],subs=[],rep={},photo="",timer;
 function say(t){const d=$("#msg");d.textContent=t;d.hidden=false;clearTimeout(timer);timer=setTimeout(()=>d.hidden=true,5000)}
 const fail=e=>say("Erreur : "+(e.code||e.message));
@@ -327,7 +332,7 @@ function draw(){
  $("#ml").innerHTML=[...mis].sort((a,b)=>b.date.localeCompare(a.date)).slice(0,15).map(x=>`<div><b>${esc(dfr(x.date))}, ${esc(x.destination)}</b><br>${esc(x.user)}, ${esc(x.im)} : ${esc(x.statut)}${x.statut==="terminée"?`, ${x.kmRet-x.kmDep} km, livraison <span class="${x.livraison==="oui"?"ok":"ko"}">${x.livraison==="oui"?"conforme":"non conforme"}</span>${x.jourRet>x.date?", en retard":""}${x.obs?"<br>"+esc(x.obs):""}`:""}${x.statut==="prévue"?`<button data-me="${x.id}">Modifier la mission</button>`:""}<button data-m="${x.id}">Supprimer la mission</button></div>`).join("")||"Aucune mission.";
  m.querySelectorAll("[data-me]").forEach(b=>b.onclick=()=>{const x=mis.find(y=>y.id===b.dataset.me);em=x.id;$("#md").value=x.uid;$("#mv").value=x.vid;$("#dest").value=x.destination;$("#dm").value=x.date;$("#ma").textContent="Enregistrer la modification";scrollTo(0,0)});
  m.querySelectorAll("[data-m]").forEach(b=>b.onclick=()=>{if(b.dataset.ok)return db.doc("missions/"+b.dataset.m).delete().catch(fail);b.dataset.ok=1;b.textContent="Toucher encore pour confirmer"});
- drawN();drawC();drawP();drawCI();
+ drawN();drawC();drawP();drawCI();vides();
  $("#vl").innerHTML=veh.map(v=>`<div>${esc(v.im)}, ${esc(v.type)} : ${esc(v.km)} km<br><small>${v.vk?"Prochaine vidange à "+esc(v.vk)+" km (reste "+(v.vk-v.km)+" km)":"Vidange non déclarée"} · Extincteur : ${v.ext?"valable jusqu’au "+fin6(v.ext).toLocaleDateString("fr-FR",{timeZone:"UTC"}):"non déclaré"}</small></div>`).join("")||"Aucun véhicule.";
  m.querySelectorAll("[data-a]").forEach(b=>b.onclick=()=>{const a=ano.find(x=>x.id===b.dataset.a),w=db.batch();w.update(db.doc("anomalies/"+a.id),{done:true});if(a.crit&&!ano.some(x=>x.id!==a.id&&x.vid===a.vid&&x.crit)&&veh.some(v=>v.id===a.vid))w.update(db.doc("vehicules/"+a.vid),{immobilise:false});w.commit().catch(fail)});
 }
