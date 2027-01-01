@@ -28,7 +28,7 @@ img{max-width:100%;border-radius:6px;margin-top:6px}
 #tabs button{margin:0;padding:10px 2px;font-size:.9rem}
 #print{display:none}
 @page{size:A4;margin:10mm}
-@media print{body>*{display:none!important}body{background:#fff;color:#000}#print{display:block!important;padding:8px}#print table{width:100%;border-collapse:collapse}#print{font-size:11pt;line-height:1.25}#print h1{font-size:15pt;margin:0 0 6px}#print th,#print td{border:1px solid #777;padding:2px 8px;text-align:left}#print p{margin:6px 0 0;break-inside:avoid}#print .ph{display:grid;grid-template-columns:1fr 1fr;gap:8px}#print figure{margin:4px 0;text-align:center;break-inside:avoid}#print img{max-height:48mm;object-fit:contain}}
+@media print{body>*{display:none!important}body{background:#fff;color:#000}#print{display:block!important;padding:8px}#print table{width:100%;border-collapse:collapse}#print{font-size:11pt;line-height:1.25}#print h1{font-size:15pt;margin:0 0 6px}#print th,#print td{border:1px solid #777;padding:2px 8px;text-align:left}#print p{margin:6px 0 0;break-inside:avoid}#print .ph{display:grid;grid-template-columns:1fr 1fr;gap:8px}#print figure{margin:4px 0;text-align:center;break-inside:avoid}#print .sans{height:40mm;border:1px dashed #777;line-height:40mm}#print img{max-height:48mm;object-fit:contain}}
 </style></head><body>
 <header><h1>Parc auto</h1><button id="out" hidden>Quitter</button></header>
 <main id="m">Connexion à Internet nécessaire…</main>
@@ -222,7 +222,7 @@ async function ciSave(){const id=$("#ci_v").value;if(!id)return say("Ajoutez d�
   say("Carte enregistrée.")}catch(e){fail(e)}}
 function ciPrint(){const v=veh.find(x=>x.id===$("#ci_v").value);if(!v)return say("Aucun véhicule.");
  const L=(a,b)=>`<tr><th>${a}</th><td>${esc(b||"—")}</td></tr>`;
- $("#print").innerHTML=`<h1>Carte d’identité véhicule</h1><table>${L("Immatriculation",v.im)}${L("Type",v.type)}${CI.map(([k,l])=>L(l,v[k])).join("")}${L("Chauffeur",chf.find(u=>u.id===v.chauf)?.nom||"Sans chauffeur")}${L("Kilométrage",v.km+" km")}${DOCS.map(([k,n])=>L(n,dfr(v[k]))).join("")}${L("Extincteur, dernier contrôle",dfr(v.ext))}${L("Prochaine vidange",v.vk?v.vk+" km":"")}</table><div class="ph">${VUES.filter(([k])=>photos[k]).map(([k,l])=>`<figure><img src="${photos[k]}"><figcaption>${l}</figcaption></figure>`).join("")}</div><p>Édité le ${dfr(jour())}. Visa du chef de parc :</p>`;
+ $("#print").innerHTML=`<h1>Carte d’identité véhicule</h1><table>${L("Immatriculation",v.im)}${L("Type",v.type)}${CI.map(([k,l])=>L(l,v[k])).join("")}${L("Chauffeur",chf.find(u=>u.id===v.chauf)?.nom||"Sans chauffeur")}${L("Kilométrage",v.km+" km")}${DOCS.map(([k,n])=>L(n,dfr(v[k]))).join("")}${L("Extincteur, dernier contrôle",dfr(v.ext))}${L("Prochaine vidange",v.vk?v.vk+" km":"")}</table><div class="ph">${VUES.map(([k,l])=>`<figure>${photos[k]?`<img src="${photos[k]}">`:`<div class="sans">Photo à ajouter</div>`}<figcaption>${l}</figcaption></figure>`).join("")}</div><p>Édité le ${dfr(jour())}. Visa du chef de parc :</p>`;
  setTimeout(()=>window.print(),300)}
 function ciInit(){$("#ci_v").onchange=ciFill;$("#ci_ok").onclick=ciSave;$("#ci_pr").onclick=ciPrint;
  for(const[k]of VUES)$("#f_"+k).onchange=async e=>{const id=$("#ci_v").value,f=e.target.files[0];if(!id||!f)return;say("Envoi de la photo…");try{const data=await reduire(f);await db.doc("photos/"+id+"_"+k).set({data});if($("#ci_v").value===id){photos[k]=data;vignettes()}say("Photo enregistrée.")}catch(x){fail(x)}}}
@@ -232,6 +232,12 @@ function vides(){for(const[id,v,c]of[["ma",1,1],["es",1],["cs",1],["ns",0,1],["c
  let n=box.previousElementSibling;if(!n?.classList.contains("vide")){n=document.createElement("div");n.className="box vide";box.before(n)}
  box.hidden=!!manque;n.hidden=!manque;
  if(manque){n.innerHTML=`Ajoutez d’abord ${manque[0]}.<button class="go">Aller à « ${manque[1]} »</button>`;n.querySelector("button").onclick=()=>[...$("#tabs").children].find(b=>b.textContent===manque[1]).click()}}}
+const MAXP=8;let defs=[];
+const imgs=a=>(a.photos||[a.photo]).filter(x=>String(x).startsWith("data:image/")).map(x=>`<img src="${esc(x)}" alt="Photo du défaut">`).join("");
+function minis(){const z=$("#minis");z.innerHTML=(defs.length?`<div>${defs.length} photo(s) sur ${MAXP}</div>`:"")+defs.map((x,i)=>`<img src="${x}" alt="Photo ${i+1}"><button data-x="${i}">Retirer la photo ${i+1}</button>`).join("");z.querySelectorAll("[data-x]").forEach(b=>b.onclick=()=>{defs.splice(+b.dataset.x,1);minis()})}
+async function ajoutPhotos(e){const f=[...e.target.files];e.target.value="";for(const x of f){if(defs.length>=MAXP){say(MAXP+" photos au maximum.");break}
+ try{const i=await createImageBitmap(x),k=Math.min(1,640/Math.max(i.width,i.height)),c=document.createElement("canvas");c.width=i.width*k;c.height=i.height*k;c.getContext("2d").drawImage(i,0,0,c.width,c.height);const d=c.toDataURL("image/jpeg",.55);if(defs.join("").length+d.length>900000){say("Photos trop lourdes : retirez-en une.");break}defs.push(d)}catch(z){say("Photo illisible.")}}
+ if($("#minis"))minis()}
 let mis=[],chf=[],pl=[],me,veh=[],ano=[],ctr=[],subs=[],rep={},photo="",timer;
 function say(t){const d=$("#msg");d.textContent=t;d.hidden=false;clearTimeout(timer);timer=setTimeout(()=>d.hidden=true,5000)}
 const fail=e=>say("Erreur : "+(e.code||e.message));
@@ -256,10 +262,10 @@ function driver(){
  stopSubs();rep={};photo="";
  m.innerHTML=`<div id="mi"></div><div class="box"><b>${esc(me.nom)}</b><button id="mf">Ma fiche</button><button id="gp">⛽ Saisir un plein</button><label for="veh">Véhicule</label><select id="veh"></select><label for="km">Kilométrage au départ</label><input id="km" type="number" inputmode="numeric"></div>
  <div class="box">${PTS.map((p,i)=>`<div class="pt"><span>${p}</span><button class="y" data-i="${i}" data-r="1">Bon</button><button class="n" data-i="${i}" data-r="0">Défaut</button></div>`).join("")}
- <label for="note">Description des défauts</label><textarea id="note" rows="3"></textarea><label for="ph">Photo (facultatif)</label><input id="ph" type="file" accept="image/*" capture="environment"><button class="go" id="send">Enregistrer le contrôle</button></div>`;
+ <label for="note">Description des défauts</label><textarea id="note" rows="3"></textarea><label for="ph">Photos des défauts (facultatif, 8 au maximum)</label><input id="ph" type="file" accept="image/*" multiple><div id="minis"></div><button class="go" id="send">Enregistrer le contrôle</button></div>`;
  subs.push(db.collection("vehicules").onSnapshot(q=>{veh=rows(q);const s=$("#veh"),old=s.value;s.innerHTML=veh.map(v=>`<option value="${v.id}">${esc(v.im)}, ${esc(v.type)}${v.immobilise?" (immobilisé)":""}${alertes(v).some(a=>a.ko)?" (échéance dépassée)":""}</option>`).join("")||'<option value="">Aucun véhicule</option>';const w=veh.some(v=>v.id===old)?old:me.fiche?.vid;if(veh.some(v=>v.id===w))s.value=w},fail));
  m.querySelectorAll(".pt button").forEach(b=>b.onclick=()=>{rep[b.dataset.i]=+b.dataset.r;b.parentNode.querySelectorAll("button").forEach(x=>x.classList.toggle("on",x===b))});
- $("#ph").onchange=e=>{const f=e.target.files[0];if(!f)return;const i=new Image();i.onload=()=>{const k=Math.min(1,480/i.width),c=document.createElement("canvas");c.width=i.width*k;c.height=i.height*k;c.getContext("2d").drawImage(i,0,0,c.width,c.height);photo=c.toDataURL("image/jpeg",.6);URL.revokeObjectURL(i.src)};i.src=URL.createObjectURL(f)};
+ defs=[];$("#ph").onchange=ajoutPhotos;
  $("#send").onclick=send;$("#gp").onclick=plein;$("#mf").onclick=fiche;
  subs.push(db.collection("missions").where("uid","==",me.uid).where("statut","in",["prévue","en cours"]).onSnapshot(mesMissions,fail));
 }
@@ -270,9 +276,10 @@ async function send(){
  if(Object.keys(rep).length<PTS.length)return say("Répondez à tous les points.");
  const bad=PTS.filter((p,i)=>!rep[i]),crit=bad.some(p=>CRIT.includes(p));
  if(bad.length&&!note)return say("Décrivez le défaut.");
+ if(defs.length&&!bad.length)return say("Vous avez des photos : mettez « Défaut » sur le point concerné.");
  const base={uid:me.uid,user:me.nom,vid:v.id,im:v.im,jour:jour()},b=db.batch();
  b.set(db.collection("controles").doc(),{...base,km,defauts:bad.join(", ")});
- if(bad.length)b.set(db.collection("anomalies").doc(),{...base,pts:bad.join(", "),note,photo,crit,done:false});
+ if(bad.length)b.set(db.collection("anomalies").doc(),{...base,pts:bad.join(", "),note,photos:defs,crit,done:false});
  b.update(db.doc("vehicules/"+v.id),crit?{km,immobilise:true}:{km});
  $("#send").disabled=true;say("Envoi… ne fermez pas la page.");
  try{await b.commit()}catch(e){$("#send").disabled=false;return fail(e)}
@@ -321,7 +328,7 @@ function chef(){em="";
 function draw(){
  const stop=veh.filter(v=>v.immobilise).length;
  $("#st").innerHTML=`<div><b class="ok">${veh.length-stop}</b>disponibles</div><div><b class="ko">${stop}</b>immobilisés</div><div><b>${new Set(ctr.map(c=>c.vid)).size}/${veh.length}</b>contrôlés ce jour</div>`;
- $("#an").innerHTML=ano.map(a=>`<div class="box"><b>${esc(a.im)}</b> <span class="${a.crit?"ko":""}">${a.crit?"Critique":"À prévoir"}</span><br>${esc(a.pts)}<br>${esc(a.note)}<br><small>${esc(a.user)}, ${esc(a.jour)}</small>${String(a.photo).startsWith("data:image/")?`<img src="${esc(a.photo)}" alt="Photo du défaut">`:""}<button data-a="${a.id}">Marquer comme réparé</button></div>`).join("")||'<div class="box">Aucune anomalie.</div>';
+ $("#an").innerHTML=ano.map(a=>`<div class="box"><b>${esc(a.im)}</b> <span class="${a.crit?"ko":""}">${a.crit?"Critique":"À prévoir"}</span><br>${esc(a.pts)}<br>${esc(a.note)}<br><small>${esc(a.user)}, ${esc(a.jour)}</small>${imgs(a)}<button data-a="${a.id}">Marquer comme réparé</button></div>`).join("")||'<div class="box">Aucune anomalie.</div>';
  $("#ec").innerHTML=veh.flatMap(v=>alertes(v).map(a=>`<div class="${a.ko?"ko":""}">${esc(v.im)} : ${a.t}</div>`)).join("")+alPermis()||"Aucune alerte.";
  const sel=$("#ev"),cur=sel.value,opts=veh.map(v=>`<option value="${v.id}">${esc(v.im)}</option>`).join("");if(sel.dataset.o!==opts){sel.dataset.o=opts;sel.innerHTML=opts;if(cur)sel.value=cur;fill()}
  const an=veh.map(v=>({v,...analyse(v)}));
