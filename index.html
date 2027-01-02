@@ -70,6 +70,7 @@ function plein(){
  $("#ok").onclick=async()=>{const v=veh.find(x=>x.id===$("#veh").value),km=+$("#km").value,litres=+$("#li").value,montant=+$("#mt").value||0;
   if(!v)return say("Aucun véhicule.");
   if(!km||km<v.km)return say("Saisissez un kilométrage d’au moins "+v.km);
+  if(trop(km,v))return say(TROP);
   if(!(litres>0))return say("Saisissez les litres.");
   const b=db.batch();b.set(db.collection("pleins").doc(),{uid:me.uid,user:me.nom,vid:v.id,im:v.im,jour:jour(),ts:Date.now(),km,litres,montant,complet:!!$("#co").value});
   b.update(db.doc("vehicules/"+v.id),{km});
@@ -87,7 +88,8 @@ function mesMissions(q){const l=rows(q).filter(x=>x.statut!=="terminée").sort((
   if(!v)return say("Véhicule introuvable : voyez le chef.");
   if(dep&&v.immobilise)return say("Véhicule immobilisé : ne partez pas, appelez le chef.");
   const min=dep?v.km:x.kmDep;if(!km||km<min)return say("Saisissez un kilométrage d’au moins "+min);
-  let d;if(dep)d={statut:"en cours",kmDep:km,tDep:Date.now()};else{const l1=$("#l"+x.id).value,obs=$("#o"+x.id).value.trim();if(!l1)return say("Indiquez si la livraison est conforme.");if(l1==="non"&&!obs)return say("Expliquez le problème dans l’observation.");d={statut:"terminée",kmRet:km,tRet:Date.now(),jourRet:jour(),livraison:l1,obs}}
+  if(trop(km,v)||!dep&&km-x.kmDep>5000)return say(TROP);
+  let d;if(dep)d={statut:"en cours",kmDep:km,tDep:Date.now()};else{const l1=$("#l"+x.id).value,obs=$("#o"+x.id).value.trim();if(!l1)return say("Indiquez si la livraison est conforme.");if(l1==="non"&&!obs)return say("Expliquez le problème dans l’observation.");d={statut:"terminée",kmRet:km,tRet:firebase.firestore.FieldValue.serverTimestamp(),livraison:l1,obs}}
   const b=db.batch();b.update(db.doc("missions/"+x.id),d);if(km>v.km)b.update(db.doc("vehicules/"+v.id),{km});
   say("Envoi… ne fermez pas la page.");try{await b.commit();say("Mission enregistrée.")}catch(e){fail(e)}});
 }
@@ -96,7 +98,7 @@ let nts=[],allc=[];
 function auto(uid,mo){const inM=d=>String(d).startsWith(mo),r={},info=[];
  if(mo<debut().slice(0,7))return{r,info:["Mois ancien : pas de calcul automatique (mois en cours et précédent seulement)."]};
  const ms=mis.filter(x=>x.uid===uid&&inM(x.date)&&x.date<=jour()&&(x.statut==="terminée"||x.date<jour()));
- if(ms.length){const ok=ms.filter(x=>x.statut==="terminée"&&x.livraison==="oui"&&x.jourRet<=x.date).length;r.liv=Math.round(mx("liv")*ok/ms.length);info.push(`Livraisons conformes et à l’heure : ${ok}/${ms.length}`)}
+ if(ms.length){const ok=ms.filter(x=>x.statut==="terminée"&&x.livraison==="oui"&&jRet(x)<=x.date).length;r.liv=Math.round(mx("liv")*ok/ms.length);info.push(`Livraisons conformes et à l’heure : ${ok}/${ms.length}`)}
  const days=[...new Set(mis.filter(x=>x.uid===uid&&x.statut!=="prévue"&&inM(x.date)).map(x=>x.date))];
  if(days.length){const n=days.filter(d=>allc.some(c=>c.uid===uid&&c.jour===d)).length;r.car=Math.round(mx("car")*n/days.length);info.push(`Jours de mission avec contrôle : ${n}/${days.length}`)}
  const ev=veh.flatMap(v=>analyse(v).ev).filter(e=>e.uid===uid&&inM(e.jour));
@@ -238,6 +240,9 @@ function minis(){const z=$("#minis");z.innerHTML=(defs.length?`<div>${defs.lengt
 async function ajoutPhotos(e){const f=[...e.target.files];e.target.value="";for(const x of f){if(defs.length>=MAXP){say(MAXP+" photos au maximum.");break}
  try{const i=await createImageBitmap(x),k=Math.min(1,640/Math.max(i.width,i.height)),c=document.createElement("canvas");c.width=i.width*k;c.height=i.height*k;c.getContext("2d").drawImage(i,0,0,c.width,c.height);const d=c.toDataURL("image/jpeg",.55);if(defs.join("").length+d.length>900000){say("Photos trop lourdes : retirez-en une.");break}defs.push(d)}catch(z){say("Photo illisible.")}}
  if($("#minis"))minis()}
+const jRet=x=>x.tRet?.toDate?x.tRet.toDate().toLocaleDateString("fr-CA"):x.jourRet;
+const trop=(km,v)=>v.km>0&&km>v.km+5000;
+const TROP="Kilométrage trop élevé : vérifiez le compteur ou voyez le chef.";
 let mis=[],chf=[],pl=[],me,veh=[],ano=[],ctr=[],subs=[],rep={},photo="",timer;
 function say(t){const d=$("#msg");d.textContent=t;d.hidden=false;clearTimeout(timer);timer=setTimeout(()=>d.hidden=true,5000)}
 const fail=e=>say("Erreur : "+(e.code||e.message));
@@ -273,6 +278,7 @@ async function send(){
  const v=veh.find(x=>x.id===$("#veh").value),km=+$("#km").value,note=$("#note").value.trim();
  if(!v)return say("Aucun véhicule : le chef doit en ajouter.");
  if(!km||km<v.km)return say("Saisissez un kilométrage d’au moins "+v.km);
+ if(trop(km,v))return say(TROP);
  if(Object.keys(rep).length<PTS.length)return say("Répondez à tous les points.");
  const bad=PTS.filter((p,i)=>!rep[i]),crit=bad.some(p=>CRIT.includes(p));
  if(bad.length&&!note)return say("Décrivez le défaut.");
@@ -328,16 +334,16 @@ function chef(){em="";
 function draw(){
  const stop=veh.filter(v=>v.immobilise).length;
  $("#st").innerHTML=`<div><b class="ok">${veh.length-stop}</b>disponibles</div><div><b class="ko">${stop}</b>immobilisés</div><div><b>${new Set(ctr.map(c=>c.vid)).size}/${veh.length}</b>contrôlés ce jour</div>`;
- $("#an").innerHTML=ano.map(a=>`<div class="box"><b>${esc(a.im)}</b> <span class="${a.crit?"ko":""}">${a.crit?"Critique":"À prévoir"}</span><br>${esc(a.pts)}<br>${esc(a.note)}<br><small>${esc(a.user)}, ${esc(a.jour)}</small>${imgs(a)}<button data-a="${a.id}">Marquer comme réparé</button></div>`).join("")||'<div class="box">Aucune anomalie.</div>';
+ $("#an").innerHTML=ano.map(a=>`<div class="box"><b>${esc(a.im)}</b> <span class="${a.crit?"ko":""}">${a.crit?"Critique":"À prévoir"}</span><br>${esc(a.pts)}<br>${esc(a.note)}<br><small>${esc(a.user)}, ${esc(a.jour)}</small>${imgs(a)}<button data-a="${esc(a.id)}">Marquer comme réparé</button></div>`).join("")||'<div class="box">Aucune anomalie.</div>';
  $("#ec").innerHTML=veh.flatMap(v=>alertes(v).map(a=>`<div class="${a.ko?"ko":""}">${esc(v.im)} : ${a.t}</div>`)).join("")+alPermis()||"Aucune alerte.";
  const sel=$("#ev"),cur=sel.value,opts=veh.map(v=>`<option value="${v.id}">${esc(v.im)}</option>`).join("");if(sel.dataset.o!==opts){sel.dataset.o=opts;sel.innerHTML=opts;if(cur)sel.value=cur;fill()}
  const an=veh.map(v=>({v,...analyse(v)}));
  $("#ca").innerHTML=an.flatMap(x=>x.al.map(a=>({...a,im:x.v.im}))).sort((a,b)=>b.ts-a.ts).slice(0,20).map(a=>`<div class="${a.ko?"ko":""}">${a.ko?"🔴":"🟠"} ${esc(a.im)}, ${esc(a.t)}</div>`).join("")||"Aucune alerte carburant.";
- $("#cl").innerHTML=an.map(x=>`<div>${esc(x.v.im)} : ${x.moy?"moyenne "+x.moy+" L/100 km":"pas encore assez de pleins"}</div>`).join("")+[...pl].sort((a,b)=>b.ts-a.ts).slice(0,8).map(p=>`<div><small>${esc(p.jour)}, ${esc(p.im)}, ${esc(p.user)} : ${esc(p.litres)} L à ${esc(p.km)} km, ${esc(p.montant)} DA${p.complet?"":" (partiel)"}</small> <button data-p="${p.id}">Supprimer ce plein</button></div>`).join("");
+ $("#cl").innerHTML=an.map(x=>`<div>${esc(x.v.im)} : ${x.moy?"moyenne "+x.moy+" L/100 km":"pas encore assez de pleins"}</div>`).join("")+[...pl].sort((a,b)=>b.ts-a.ts).slice(0,8).map(p=>`<div><small>${esc(p.jour)}, ${esc(p.im)}, ${esc(p.user)} : ${esc(p.litres)} L à ${esc(p.km)} km, ${esc(p.montant)} DA${p.complet?"":" (partiel)"}</small> <button data-p="${esc(p.id)}">Supprimer ce plein</button></div>`).join("");
  const cv=$("#cv"),cc=cv.value,co=veh.map(v=>`<option value="${v.id}">${esc(v.im)}</option>`).join("");if(cv.dataset.o!==co){cv.dataset.o=co;cv.innerHTML=co;if(cc)cv.value=cc;fillC()}
  m.querySelectorAll("[data-p]").forEach(b=>b.onclick=()=>{if(b.dataset.ok)return db.doc("pleins/"+b.dataset.p).delete().catch(fail);b.dataset.ok=1;b.textContent="Toucher encore pour confirmer"});
  for(const[id,l,f]of[["#md",chf,u=>u.nom],["#mv",veh,v=>v.im]]){const e=$(id),c=e.value,o=l.map(x=>`<option value="${x.id}">${esc(f(x))}</option>`).join("");if(e.dataset.o!==o){e.dataset.o=o;e.innerHTML=o;if(c)e.value=c}}
- $("#ml").innerHTML=[...mis].sort((a,b)=>b.date.localeCompare(a.date)).slice(0,15).map(x=>`<div><b>${esc(dfr(x.date))}, ${esc(x.destination)}</b><br>${esc(x.user)}, ${esc(x.im)} : ${esc(x.statut)}${x.statut==="terminée"?`, ${x.kmRet-x.kmDep} km, livraison <span class="${x.livraison==="oui"?"ok":"ko"}">${x.livraison==="oui"?"conforme":"non conforme"}</span>${x.jourRet>x.date?", en retard":""}${x.obs?"<br>"+esc(x.obs):""}`:""}${x.statut==="prévue"?`<button data-me="${x.id}">Modifier la mission</button>`:""}<button data-m="${x.id}">Supprimer la mission</button></div>`).join("")||"Aucune mission.";
+ $("#ml").innerHTML=[...mis].sort((a,b)=>b.date.localeCompare(a.date)).slice(0,15).map(x=>`<div><b>${esc(dfr(x.date))}, ${esc(x.destination)}</b><br>${esc(x.user)}, ${esc(x.im)} : ${esc(x.statut)}${x.statut==="terminée"?`, ${x.kmRet-x.kmDep} km, livraison <span class="${x.livraison==="oui"?"ok":"ko"}">${x.livraison==="oui"?"conforme":"non conforme"}</span>${jRet(x)>x.date?", en retard":""}${x.obs?"<br>"+esc(x.obs):""}`:""}${x.statut==="prévue"?`<button data-me="${x.id}">Modifier la mission</button>`:""}<button data-m="${x.id}">Supprimer la mission</button></div>`).join("")||"Aucune mission.";
  m.querySelectorAll("[data-me]").forEach(b=>b.onclick=()=>{const x=mis.find(y=>y.id===b.dataset.me);em=x.id;$("#md").value=x.uid;$("#mv").value=x.vid;$("#dest").value=x.destination;$("#dm").value=x.date;$("#ma").textContent="Enregistrer la modification";scrollTo(0,0)});
  m.querySelectorAll("[data-m]").forEach(b=>b.onclick=()=>{if(b.dataset.ok)return db.doc("missions/"+b.dataset.m).delete().catch(fail);b.dataset.ok=1;b.textContent="Toucher encore pour confirmer"});
  drawN();drawC();drawP();drawCI();vides();
