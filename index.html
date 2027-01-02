@@ -29,8 +29,10 @@ img{max-width:100%;border-radius:6px;margin-top:6px}
 #print{display:none}
 @page{size:A4;margin:10mm}
 @media print{body>*{display:none!important}body{background:#fff;color:#000}#print{display:block!important;padding:8px}#print table{width:100%;border-collapse:collapse}#print{font-size:11pt;line-height:1.25}#print h1{font-size:15pt;margin:0 0 6px}#print th,#print td{border:1px solid #777;padding:2px 8px;text-align:left}#print p{margin:6px 0 0;break-inside:avoid}#print .ph{display:grid;grid-template-columns:1fr 1fr;gap:8px}#print figure{margin:4px 0;text-align:center;break-inside:avoid}#print .sans{height:40mm;border:1px dashed #777;line-height:40mm}#print img{max-height:48mm;object-fit:contain}}
+#net{background:#17232d;color:#fff;padding:8px 12px;text-align:center;font-size:.9rem}
 </style></head><body>
 <header><h1>Parc auto</h1><button id="out" hidden>Quitter</button></header>
+<div id="net" role="status" hidden></div>
 <main id="m">Connexion à Internet nécessaire…</main>
 <div id="print"></div>
 <div id="msg" role="alert" hidden></div>
@@ -40,6 +42,8 @@ img{max-width:100%;border-radius:6px;margin-top:6px}
 <script>
 const CFG={apiKey:"AIzaSyBPg7FWI738f0QIY20GnkzHG-DJJlT2UxQ",authDomain:"parc-auto-tarek.firebaseapp.com",projectId:"parc-auto-tarek",storageBucket:"parc-auto-tarek.firebasestorage.app",messagingSenderId:"131479329718",appId:"1:131479329718:web:e1b0f1f4bfb0243a65bf17"};firebase.initializeApp(CFG);
 const auth=firebase.auth(),db=firebase.firestore();
+db.enablePersistence({synchronizeTabs:true}).catch(()=>{});
+if("serviceWorker" in navigator)navigator.serviceWorker.register("sw.js").catch(()=>{});
 let PTS=["Huile","Liquide de refroidissement","Freins","Direction","Pneus","Feux et clignotants","Rétroviseurs et pare-brise","Extincteur et triangle","Documents de bord"];
 let CRIT=["Freins","Direction","Pneus","Feux et clignotants","Documents de bord"];
 const $=s=>document.querySelector(s),m=$("#m");
@@ -74,9 +78,9 @@ function plein(){
   if(!(litres>0))return say("Saisissez les litres.");
   const b=db.batch();b.set(db.collection("pleins").doc(),{uid:me.uid,user:me.nom,vid:v.id,im:v.im,jour:jour(),ts:Date.now(),km,litres,montant,complet:!!$("#co").value});
   b.update(db.doc("vehicules/"+v.id),{km});
-  $("#ok").disabled=true;say("Envoi… ne fermez pas la page.");
-  try{await b.commit()}catch(e){$("#ok").disabled=false;return fail(e)}
-  say("Plein enregistré.");driver()};
+  $("#ok").disabled=true;say("Envoi…");
+  try{const ok=await envoyer(b.commit());say(ok?"Plein enregistré.":"Plein gardé : il partira avec le réseau.")}catch(e){$("#ok").disabled=false;return fail(e)}
+  driver()};
 }
 const dfr=d=>String(d||"").split("-").reverse().join("/");
 function mesMissions(q){const l=rows(q).filter(x=>x.statut!=="terminée").sort((a,b)=>a.date.localeCompare(b.date));
@@ -91,7 +95,7 @@ function mesMissions(q){const l=rows(q).filter(x=>x.statut!=="terminée").sort((
   if(trop(km,v)||!dep&&km-x.kmDep>5000)return say(TROP);
   let d;if(dep)d={statut:"en cours",kmDep:km,tDep:Date.now()};else{const l1=$("#l"+x.id).value,obs=$("#o"+x.id).value.trim();if(!l1)return say("Indiquez si la livraison est conforme.");if(l1==="non"&&!obs)return say("Expliquez le problème dans l’observation.");d={statut:"terminée",kmRet:km,tRet:firebase.firestore.FieldValue.serverTimestamp(),livraison:l1,obs}}
   const b=db.batch();b.update(db.doc("missions/"+x.id),d);if(km>v.km)b.update(db.doc("vehicules/"+v.id),{km});
-  say("Envoi… ne fermez pas la page.");try{await b.commit();say("Mission enregistrée.")}catch(e){fail(e)}});
+  bt.disabled=true;say("Envoi…");try{const ok=await envoyer(b.commit());say(ok?"Mission enregistrée.":"Mission gardée : elle partira avec le réseau.")}catch(e){fail(e)}});
 }
 const CR=[["sec","Sécurité et code de la route",25],["cha","Chargement",15],["liv","Livraison",15],["car","Carnet et signalement",15],["con","Consommation",10],["dis","Discipline et comportement",10],["pre","Présence et ponctualité",5],["pro","Propreté et état",5]];
 let nts=[],allc=[];
@@ -255,6 +259,11 @@ function drawS(){const sel=$("#sv"),c=sel.value,o='<option value="">Tous les vé
   <small>${p.length} plein(s), ${nb(DA)} DA${a.moy&&L&&DA?`, environ ${(DA/L*a.moy/100).toFixed(1)} DA/km`:""}</small>
   ${a.serie.length?`<div style="display:flex;align-items:flex-end;gap:4px;height:70px;margin-top:8px">${a.serie.slice(-10).map(c=>`<div title="${c.toFixed(1)}" style="flex:1;max-width:28px;height:${Math.round(c/max*100)}%;background:${v.ref&&c>v.ref*(1+SR/100)?"#b3261e":v.ref&&c>v.ref*(1+SO/100)?"#e08600":"#17734a"}"></div>`).join("")}</div><small>Derniers trajets entre pleins : ${a.serie.slice(-5).map(c=>c.toFixed(1)).join(" · ")}</small>`:""}
   ${a.al.slice(-3).reverse().map(x=>`<div class="${x.ko?"ko":""}"><small>${esc(x.t)}</small></div>`).join("")}</div>`}).join("")||'<div class="box">Aucun véhicule.</div>'}
+let attente=false;
+function reseau(){const b=$("#net");b.hidden=navigator.onLine&&!attente;b.textContent=!navigator.onLine?"📴 Hors ligne : vos saisies partiront au retour du réseau.":"⏳ Saisies en attente d’envoi. Gardez Internet activé."}
+function suivre(){attente=true;reseau();db.waitForPendingWrites().then(()=>{attente=false;reseau()}).catch(()=>{})}
+async function envoyer(p){p.catch(fail);suivre();const ok=await Promise.race([p.then(()=>true),new Promise(r=>setTimeout(()=>r(false),navigator.onLine?5000:300))]);return ok}
+addEventListener("online",()=>{reseau();suivre()});addEventListener("offline",reseau);
 let mis=[],chf=[],pl=[],me,veh=[],ano=[],ctr=[],subs=[],rep={},photo="",timer;
 function say(t){const d=$("#msg");d.textContent=t;d.hidden=false;clearTimeout(timer);timer=setTimeout(()=>d.hidden=true,5000)}
 const fail=e=>say("Erreur : "+(e.code||e.message));
@@ -264,12 +273,13 @@ const rows=q=>q.docs.map(d=>({id:d.id,...d.data()}));
 auth.onAuthStateChanged(async u=>{
  stopSubs();$("#out").hidden=!u;
  if(!u)return login();
+ suivre();
  try{const d=await db.doc("users/"+u.uid).get();
   if(!d.exists){m.innerHTML='<div class="box">Ce compte n’est pas encore autorisé. Voyez le chef de parc.</div>';return}
   me={uid:u.uid,...d.data()};try{appliquer((await db.doc("config/param").get()).data())}catch(e){}
   me.role==="chef"?chef():me.fiche?driver():fiche()}catch(e){fail(e)}
 });
-$("#out").onclick=()=>auth.signOut();
+$("#out").onclick=()=>attente?say("Des saisies ne sont pas encore envoyées : attendez le réseau avant de quitter."):auth.signOut();
 
 function login(){
  m.innerHTML='<div class="box"><label for="em">E-mail</label><input id="em" type="email"><label for="pw">Mot de passe</label><input id="pw" type="password"><button class="go" id="in">Se connecter</button></div>';
@@ -299,10 +309,10 @@ async function send(){
  b.set(db.collection("controles").doc(),{...base,km,defauts:bad.join(", ")});
  if(bad.length)b.set(db.collection("anomalies").doc(),{...base,pts:bad.join(", "),note,photos:defs,crit,done:false});
  b.update(db.doc("vehicules/"+v.id),crit?{km,immobilise:true}:{km});
- $("#send").disabled=true;say("Envoi… ne fermez pas la page.");
- try{await b.commit()}catch(e){$("#send").disabled=false;return fail(e)}
+ $("#send").disabled=true;say("Envoi…");
+ try{await envoyer(b.commit())}catch(e){$("#send").disabled=false;return fail(e)}
  stopSubs();
- m.innerHTML=`<div class="box">${crit||v.immobilise?'<p class="ko">Ne prenez pas la route. Véhicule immobilisé : appelez le chef de parc.</p>':'<p class="ok">Contrôle envoyé. Bonne route.</p>'}<button id="again">Nouveau contrôle</button></div>`;
+ m.innerHTML=`<div class="box">${crit||v.immobilise?'<p class="ko">Ne prenez pas la route. Véhicule immobilisé : appelez le chef de parc.</p>':'<p class="ok">Contrôle enregistré. Bonne route.</p>'}<button id="again">Nouveau contrôle</button></div>`;
  $("#again").onclick=driver;
 }
 function chef(){em="";
