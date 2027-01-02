@@ -51,16 +51,16 @@ function alertes(v){const r=[];for(const[k,n]of DOCS){if(!v[k])continue;const j=
  if(v.ext){const j=Math.round((fin6(v.ext)-new Date(jour()))/864e5);if(j<=JA)r.push({ko:j<0,t:"Extincteur"+(j<0?" expiré depuis "+(-j)+" j":" : expire dans "+j+" j")})}
  if(v.vk){const x=v.vk-v.km;if(x<=VK)r.push({ko:x<0,t:x<0?"Vidange dépassée de "+(-x)+" km":"Vidange dans "+x+" km"})}return r}
 function fill(){const v=veh.find(x=>x.id===$("#ev").value)||{};for(const k of["ass","ct","vig","ext","vk"])$("#e_"+k).value=v[k]||""}
-function analyse(v){const l=pl.filter(p=>p.vid===v.id).sort((a,b)=>a.ts-b.ts),al=[];let last=null,acc=0,L=0,D=0;const ev=[];
+function analyse(v){const l=pl.filter(p=>p.vid===v.id).sort((a,b)=>a.ts-b.ts),al=[];let last=null,acc=0,L=0,D=0;const serie=[];const ev=[];
  for(const p of l){const add=(ko,t)=>al.push({ko,ts:p.ts,t:`${p.jour}, ${p.user} : ${t}`});
   if(v.cap&&p.litres>v.cap)add(true,`plein impossible, ${p.litres} L pour un réservoir de ${v.cap} L`);
   if(last)acc+=p.litres;
   if(!p.complet)continue;
   if(last){const d=p.km-last.km;
    if(d<50){if(acc>10)add(true,`suspect, ${acc} L pour seulement ${d} km`)}
-   else{const c=acc/d*100;L+=acc;D+=d;if(v.ref){const e=Math.round((c/v.ref-1)*100);ev.push({uid:p.uid,jour:p.jour,e});if(e>SO)add(e>SR,`${e>SR?"anormal":"à vérifier"}, ${c.toFixed(1)} L/100 km (+${e} %)`)}}}
+   else{const c=acc/d*100;L+=acc;D+=d;serie.push(c);if(v.ref){const e=Math.round((c/v.ref-1)*100);ev.push({uid:p.uid,jour:p.jour,e});if(e>SO)add(e>SR,`${e>SR?"anormal":"à vérifier"}, ${c.toFixed(1)} L/100 km (+${e} %)`)}}}
   last=p;acc=0}
- return{al,ev,moy:D?(L/D*100).toFixed(1):null}}
+ return{al,ev,serie,moy:D?(L/D*100).toFixed(1):null}}
 function fillC(){const v=veh.find(x=>x.id===$("#cv").value)||{};$("#cap").value=v.cap||"";$("#kc").value=v.km??"";$("#ref").value=v.ref||""}
 function plein(){
  stopSubs();
@@ -117,7 +117,7 @@ function drawN(){const e=$("#nd"),c=e.value,o=chf.map(u=>`<option value="${u.id}
  const l=nts.filter(n=>n.mois===$("#nm").value).sort((a,b)=>a.exclu-b.exclu||b.total-a.total||(b.s.sec??0)-(a.s.sec??0)||(b.s.car??0)-(a.s.car??0));
  $("#nc").innerHTML="<b>Classement du mois</b>"+(l.map((n,i)=>`<div>${n.exclu?"—":i+1+"."} ${esc(n.nom)} : <b>${n.total}/100</b> ${n.exclu?'<span class="ko">exclu</span>':n.total>=80?i===0?'<span class="ok">🏆 conducteur du mois</span>':'<span class="ok">éligible</span>':""}</div>`).join("")||"<div>Aucune note enregistrée.</div>")}
 let tab="Accueil";
-function onglets(){const T=["Accueil","Missions","Échéances","Carburant","Notes","Chauffeurs","Véhicules","Paramètres"],pages=T.map(()=>document.createElement("div"));let i=0;
+function onglets(){const T=["Accueil","Missions","Échéances","Carburant","Suivi","Notes","Chauffeurs","Véhicules","Paramètres"],pages=T.map(()=>document.createElement("div"));let i=0;
  for(const e of [...m.children]){if(e.tagName==="H2"){const t=e.textContent,j=T.findIndex((n,k)=>k&&t.startsWith(n==="Notes"?"Notation":n));i=j>0?j:0}pages[i].append(e)}
  const nav=document.createElement("nav");nav.id="tabs";
  const show=n=>{tab=n;pages.forEach((p,k)=>p.hidden=T[k]!==n);[...nav.children].forEach(b=>b.classList.toggle("go",b.textContent===n));scrollTo(0,0)};
@@ -243,6 +243,18 @@ async function ajoutPhotos(e){const f=[...e.target.files];e.target.value="";for(
 const jRet=x=>x.tRet?.toDate?x.tRet.toDate().toLocaleDateString("fr-CA"):x.jourRet;
 const trop=(km,v)=>v.km>0&&km>v.km+5000;
 const TROP="Kilométrage trop élevé : vérifiez le compteur ou voyez le chef.";
+function drawS(){const sel=$("#sv"),c=sel.value,o='<option value="">Tous les véhicules</option>'+veh.map(v=>`<option value="${v.id}">${esc(v.im)}</option>`).join("");if(sel.dataset.o!==o){sel.dataset.o=o;sel.innerHTML=o;sel.value=veh.some(v=>v.id===c)?c:""}
+ const nb=x=>Math.round(x).toLocaleString("fr-FR"),rang={r:0,o:1,v:2,g:3};
+ const l=veh.filter(v=>!sel.value||v.id===sel.value).map(v=>{const a=analyse(v),p=pl.filter(x=>x.vid===v.id),L=p.reduce((t,x)=>t+x.litres,0),DA=p.reduce((t,x)=>t+(x.montant||0),0);
+  const e=a.al.some(x=>x.ko)?"r":a.al.length?"o":a.moy&&v.ref?"v":"g";return{v,a,p,L,DA,e}}).sort((x,y)=>rang[x.e]-rang[y.e]);
+ const n=k=>l.filter(x=>x.e===k).length;
+ $("#sg").innerHTML=`<div><b class="ko">${n("r")}</b>anormaux</div><div><b style="color:#c77700">${n("o")}</b>à vérifier</div><div><b class="ok">${n("v")}</b>normaux</div>`;
+ $("#sl").innerHTML=l.map(({v,a,p,L,DA,e})=>{const max=Math.max(...a.serie,v.ref||0,1);
+  return`<div class="box" style="border-left:8px solid ${{r:"#b3261e",o:"#e08600",v:"#17734a",g:"#8a979f"}[e]}"><b>${esc(v.im)}</b>, ${esc(v.type)}<br>${{r:"🔴 Anormal",o:"🟠 À vérifier",v:"🟢 Normal",g:"⚪ Données insuffisantes"}[e]}
+  <div class="stats"><div><b>${a.moy||"—"}</b>L/100 km</div><div><b>${v.ref||"—"}</b>référence</div><div><b>${nb(L)}</b>litres</div></div>
+  <small>${p.length} plein(s), ${nb(DA)} DA${a.moy&&L&&DA?`, environ ${(DA/L*a.moy/100).toFixed(1)} DA/km`:""}</small>
+  ${a.serie.length?`<div style="display:flex;align-items:flex-end;gap:4px;height:70px;margin-top:8px">${a.serie.slice(-10).map(c=>`<div title="${c.toFixed(1)}" style="flex:1;max-width:28px;height:${Math.round(c/max*100)}%;background:${v.ref&&c>v.ref*(1+SR/100)?"#b3261e":v.ref&&c>v.ref*(1+SO/100)?"#e08600":"#17734a"}"></div>`).join("")}</div><small>Derniers trajets entre pleins : ${a.serie.slice(-5).map(c=>c.toFixed(1)).join(" · ")}</small>`:""}
+  ${a.al.slice(-3).reverse().map(x=>`<div class="${x.ko?"ko":""}"><small>${esc(x.t)}</small></div>`).join("")}</div>`}).join("")||'<div class="box">Aucun véhicule.</div>'}
 let mis=[],chf=[],pl=[],me,veh=[],ano=[],ctr=[],subs=[],rep={},photo="",timer;
 function say(t){const d=$("#msg");d.textContent=t;d.hidden=false;clearTimeout(timer);timer=setTimeout(()=>d.hidden=true,5000)}
 const fail=e=>say("Erreur : "+(e.code||e.message));
@@ -299,6 +311,7 @@ function chef(){em="";
  <div class="box"><label for="ev">Mettre à jour les échéances du véhicule</label><select id="ev"></select>${DOCS.map(([k,n])=>`<label for="e_${k}">${n} : expire le</label><input id="e_${k}" type="date">`).join("")}<label for="e_ext">Extincteur : dernier contrôle le (valable 6 mois)</label><input id="e_ext" type="date"><label for="e_vk">Prochaine vidange (km)</label><input id="e_vk" type="number" inputmode="numeric"><button class="go" id="es">Enregistrer les échéances</button></div>
  <h2>Carburant</h2><p><small>Pleins des 90 derniers jours.</small></p><div class="box" id="ca"></div><div class="box" id="cl"></div>
  <div class="box"><label for="cv">Réglages carburant du véhicule</label><select id="cv"></select><label for="cap">Capacité du réservoir (L)</label><input id="cap" type="number" inputmode="numeric"><label for="kc">Kilométrage actuel (à corriger si erreur)</label><input id="kc" type="number" inputmode="numeric"><label for="ref">Consommation de référence (L/100 km)</label><input id="ref" type="number" step="0.1" inputmode="decimal"><button class="go" id="cs">Enregistrer les réglages</button></div>
+ <h2>Suivi carburant</h2><p><small>Tableau de bord sur 90 jours.</small></p><div class="box stats" id="sg"></div><select id="sv"></select><div id="sl" style="margin-top:10px"></div>
  <h2>Notation des chauffeurs</h2><div class="box"><label for="nm">Mois</label><input id="nm" type="month"><label for="nd">Chauffeur</label><select id="nd"></select><p id="ni"></p>${CR.map(([k,l,x])=>`<label for="n_${k}">${l} (sur ${x})</label><input id="n_${k}" type="number" min="0" max="${x}" inputmode="numeric">`).join("")}<label><input id="nx" type="checkbox" style="width:auto"> Exclu ce mois (accident responsable ou fraude prouvée)</label><button class="go" id="ns">Enregistrer la note</button><button id="nd2">Supprimer cette note</button></div><div class="box" id="nc"></div>
  <h2>Chauffeurs</h2><div class="box"><label for="cn">Nom et prénom</label><input id="cn"><label for="ce">E-mail</label><input id="ce" type="email"><label for="cm">Mot de passe (8 caractères au moins)</label><input id="cm"><button class="go" id="ca2">Ajouter le chauffeur</button></div><div id="cll"></div>
  <h2>Véhicules</h2><div class="box" id="vl"></div>
@@ -329,7 +342,7 @@ function chef(){em="";
  $("#nm").value=jour().slice(0,7);$("#nm").onchange=drawN;$("#nd").onchange=fillN;$("#ns").onclick=saveN;$("#nd2").onclick=e=>{const id=$("#nm").value+"_"+$("#nd").value;if(!nts.some(n=>n.id===id))return say("Aucune note enregistrée pour ce chauffeur ce mois.");deuxFois(e.target,()=>db.doc("notes/"+id).delete().then(()=>{delete e.target.dataset.ok;e.target.textContent="Supprimer cette note";say("Note supprimée.")}).catch(fail))};
  for(const[k]of CR)$("#n_"+k).oninput=e=>e.target.dataset.ed=1;
  subs.push(db.collection("notes").onSnapshot(q=>{nts=rows(q);draw()},fail));
- $("#csv").onclick=exporter;$("#ib").onclick=lancer;ciInit();$("#ca2").onclick=ajouter;params();onglets();
+ $("#csv").onclick=exporter;$("#ib").onclick=lancer;$("#sv").onchange=drawS;ciInit();$("#ca2").onclick=ajouter;params();onglets();
 }
 function draw(){
  const stop=veh.filter(v=>v.immobilise).length;
@@ -346,7 +359,7 @@ function draw(){
  $("#ml").innerHTML=[...mis].sort((a,b)=>b.date.localeCompare(a.date)).slice(0,15).map(x=>`<div><b>${esc(dfr(x.date))}, ${esc(x.destination)}</b><br>${esc(x.user)}, ${esc(x.im)} : ${esc(x.statut)}${x.statut==="terminée"?`, ${x.kmRet-x.kmDep} km, livraison <span class="${x.livraison==="oui"?"ok":"ko"}">${x.livraison==="oui"?"conforme":"non conforme"}</span>${jRet(x)>x.date?", en retard":""}${x.obs?"<br>"+esc(x.obs):""}`:""}${x.statut==="prévue"?`<button data-me="${x.id}">Modifier la mission</button>`:""}<button data-m="${x.id}">Supprimer la mission</button></div>`).join("")||"Aucune mission.";
  m.querySelectorAll("[data-me]").forEach(b=>b.onclick=()=>{const x=mis.find(y=>y.id===b.dataset.me);em=x.id;$("#md").value=x.uid;$("#mv").value=x.vid;$("#dest").value=x.destination;$("#dm").value=x.date;$("#ma").textContent="Enregistrer la modification";scrollTo(0,0)});
  m.querySelectorAll("[data-m]").forEach(b=>b.onclick=()=>{if(b.dataset.ok)return db.doc("missions/"+b.dataset.m).delete().catch(fail);b.dataset.ok=1;b.textContent="Toucher encore pour confirmer"});
- drawN();drawC();drawP();drawCI();vides();
+ drawN();drawC();drawP();drawCI();vides();drawS();
  $("#vl").innerHTML=veh.map(v=>`<div>${esc(v.im)}, ${esc(v.type)} : ${esc(v.km)} km<br><small>${v.vk?"Prochaine vidange à "+esc(v.vk)+" km (reste "+(v.vk-v.km)+" km)":"Vidange non déclarée"} · Extincteur : ${v.ext?"valable jusqu’au "+fin6(v.ext).toLocaleDateString("fr-FR",{timeZone:"UTC"}):"non déclaré"}</small></div>`).join("")||"Aucun véhicule.";
  m.querySelectorAll("[data-a]").forEach(b=>b.onclick=()=>{const a=ano.find(x=>x.id===b.dataset.a),w=db.batch();w.update(db.doc("anomalies/"+a.id),{done:true});if(a.crit&&!ano.some(x=>x.id!==a.id&&x.vid===a.vid&&x.crit)&&veh.some(v=>v.id===a.vid))w.update(db.doc("vehicules/"+a.vid),{immobilise:false});w.commit().catch(fail)});
 }
